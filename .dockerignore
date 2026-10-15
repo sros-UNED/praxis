@@ -1,0 +1,22 @@
+# Python/Backend
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+**/.Python
+**/venv/
+**/.venv/
+**/env/
+**/ENV/
+**/instance/
+**/logs/
+**/.git/
+
+# Node/Frontend
+node_modules/
+dist/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example

@@ -1,0 +1,46 @@
+# ===== Secretos (nunca subir) =====
+.env
+**/.env
+.env.*
+!.env.example
+
+# ===== Entornos virtuales de Python =====
+teacher/
+faceenv/
+.venv/
+venv/
+env/
+
+# ===== Dependencias del frontend (se reinstalan con `npm ci` desde package-lock.json) =====
+node_modules/
+
+# ===== Copias antiguas del proyecto =====
+backend_original_20260926/
+frontend_src_original_20260926/
+*.zip
+*.bak_*
+*.tmp
+
+# ===== Datos de usuarios y registros =====
+backend/instance/
+*.db
+*.sqlite3
+*.log
+
+# ===== Datasets de evaluación (de terceros y pesados) =====
+evaluacion/datasets/
+evaluacion/resultados/
+
+# ===== Compilados y cachés =====
+__pycache__/
+*.py[cod]
+dist/
+build/
+frontend/tsconfig.tsbuildinfo
+
+# ===== Editores y sistema =====
+.vscode/
+.idea/
+*.esproj.user
+.DS_Store
+Thumbs.db

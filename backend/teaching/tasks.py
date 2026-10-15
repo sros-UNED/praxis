@@ -1,0 +1,138 @@
+"""
+Tareas pedagógicas de teacherai.
+
+Cada función recibe datos del alumno, carga su prompt de `prompts/` y devuelve
+un dict con la respuesta del modelo. Es el núcleo que usan las rutas HTTP y que
+usará también el agente A2A de teacherai.
+"""
+import json
+import os
+import re
+from functools import lru_cache
+
+from llm import LLMError, complete_json
+from teaching.metrics import text_metrics
+
+PROMPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prompts")
+
+
+@lru_cache(maxsize=None)
+def load_prompt(name: str) -> str:
+    """Lee prompts/<name>.txt y sustituye {role} por el contenido de role.txt."""
+    with open(os.path.join(PROMPTS_DIR, f"{name}.txt"), encoding="utf-8") as f:
+        prompt = f.read()
+    if "{role}" in prompt:
+        with open(os.path.join(PROMPTS_DIR, "role.txt"), encoding="utf-8") as f:
+            prompt = prompt.replace("{role}", f.read().strip())
+    return prompt
+
+
+def _run(prompt_name: str, user_input) -> dict:
+    if not isinstance(user_input, str):
+        user_input = json.dumps(user_input, ensure_ascii=False)
+    return complete_json(load_prompt(prompt_name), user_input)
+
+
+def introduction() -> dict:
+    """Saludo inicial y petición de redacción. -> {introduction, redaction_request}"""
+    return _run("introduction", "")
+
+
+def correct_text(text: str) -> dict:
+    """Corrige una redacción. -> {corrected_text, errors, errors_count, level, ...}"""
+    result = _run("correction", text)
+    # Métricas objetivas (las muestra el alumno y las usa el análisis de progreso)
+    if isinstance(result, dict):
+        m = text_metrics(text, result.get("errors"), result.get("errors_count"))
+        result.setdefault("original_text", text)
+        result["word_count"] = m["word_count"]
+        result["error_count"] = m["error_count"] if m["error_count"] is not None else 0
+        result["errors_per_100_words"] = m["errors_per_100_words"] if m["errors_per_100_words"] is not None else 0
+        result["score"] = m["score"] if m["score"] is not None else 10.0
+    return result
+
+
+def generate_exercises(original_text: str, corrected_text: str, errors_count: dict,
+                       errors: list = None) -> dict:
+    """
+    Genera ejercicios centrados en los tipos de error más frecuentes. -> {tasks: [...]}
+    `errors` (opcional) es la lista de errores de la corrección: ayuda al modelo a
+    practicar exactamente las reglas que el alumno falló.
+    """
+    payload = {
+        "original_text": original_text or "",
+        "corrected_text": corrected_text or "",
+        "errors_count": errors_count or {},
+    }
+    if errors:
+        payload["errors"] = [
+            {k: e.get(k) for k in ("error", "type", "correction", "description")}
+            for e in errors if isinstance(e, dict)
+        ]
+    result = _fix_fill_blanks(_run("exercises", payload))
+    if not result.get("tasks"):
+        # El modelo no devolvió ejercicios utilizables: se reintenta una vez
+        result = _fix_fill_blanks(_run("exercises", payload))
+        if not result.get("tasks"):
+            raise LLMError("El modelo no devolvió ejercicios válidos")
+    return result
+
+
+# Marcas de hueco que a veces usa el modelo en lugar de ___
+_BLANK = re.compile(r"_{2,}|\.{3,}|…|\(\s*\)|\[\s*\]")
+
+
+def _fix_fill_blanks(result: dict) -> dict:
+    """
+    Garantiza que cada ejercicio de rellenar hueco (fillBlank) tenga el hueco "___"
+    en el enunciado. Si el modelo escribió la solución dentro de la frase, se
+    sustituye por el hueco; si no hay forma de saber dónde va, se descarta la frase.
+    """
+    tasks = result.get("tasks")
+    if not isinstance(tasks, list):
+        return {**result, "tasks": []}
+
+    fixed_tasks = []
+    for task in tasks:
+        if not isinstance(task, dict) or not isinstance(task.get("exercises"), list):
+            continue
+        if task.get("type") != "fillBlank":
+            fixed_tasks.append(task)
+            continue
+
+        items = []
+        for item in task["exercises"]:
+            if not isinstance(item, dict):
+                continue
+            sentence = str(item.get("exercise") or "")
+            solution = str(item.get("solution") or "").strip()
+            if _BLANK.search(sentence):
+                sentence = _BLANK.sub("___", sentence, count=1)
+            elif solution:
+                pattern = re.compile(r"(?<!\w)" + re.escape(solution) + r"(?!\w)", re.IGNORECASE)
+                if not pattern.search(sentence):
+                    continue  # no se sabe dónde va el hueco
+                sentence = pattern.sub("___", sentence, count=1)
+            else:
+                continue
+            items.append({**item, "exercise": sentence})
+
+        if items:
+            fixed_tasks.append({**task, "exercises": items})
+
+    return {**result, "tasks": fixed_tasks}
+
+
+def correct_exercises(exercises) -> dict:
+    """Corrige las respuestas del alumno a los ejercicios. -> {corrections, continue_practice, ...}"""
+    return _run("exercise_correction", exercises)
+
+
+def evaluate(evaluation_input) -> dict:
+    """Evaluación final de la nueva redacción. -> {correction_summary, evaluation, score}"""
+    return _run("evaluation", evaluation_input)
+
+
+def summarize(summary_input) -> dict:
+    """Resumen de una corrección. -> {summary}"""
+    return _run("summary", summary_input)

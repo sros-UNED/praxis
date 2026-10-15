@@ -1,0 +1,11 @@
+# Los corpus se descargan con --descargar. La licencia del CLC FCE permite su
+# uso en investigacion y docencia pero NO su redistribucion, asi que no deben
+# entrar en el control de versiones.
+datasets/
+
+# Informes de ejecucion y base de datos de trabajo
+resultados/
+.cache/
+
+__pycache__/
+*.pyc

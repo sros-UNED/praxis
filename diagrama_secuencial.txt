@@ -1,0 +1,306 @@
+================================================================================
+                    DIAGRAMA SECUENCIAL - teacher.ai
+              Aplicación de aprendizaje de inglés con IA
+================================================================================
+
+Este diagrama muestra el flujo completo de la aplicación desde que el 
+usuario entra hasta que recibe su evaluación final.
+
+================================================================================
+                         FLUJO PRINCIPAL
+================================================================================
+
+┌──────────┐     ┌─────────────┐     ┌──────────┐     ┌──────────────┐
+│ Usuario  │     │  Frontend   │     │ Backend  │     │     IA       │
+│          │     │  (React)    │     │ (Flask)  │     │ (OpenAI/GPT) │
+└────┬─────┘     └──────┬──────┘     └─────┬─────┘     └──────┬───────┘
+     │                  │                   │                   │
+     │  1. Accede       │                   │                   │
+     │  a la app        │                   │                   │
+     │─────────────────>│                   │                   │
+     │                  │                   │                   │
+     │                  │  2. Pide          │                   │
+     │                  │  introducción     │                   │
+     │                  │─────────────────>│                   │
+     │                  │                   │                   │
+     │                  │  3. GET /api/    │                   │
+     │                  │      introduction│                   │
+     │                  │─────────────────>│                   │
+     │                  │                   │                   │
+     │                  │  4. Prompt:      │                   │
+     │                  │  "Eres un profe  │                   │
+     │                  │   de inglés..."   │                   │
+     │                  │─────────────────>│                   │
+     │                  │                   │───────┐           │
+     │                  │                   │       │           │
+     │                  │                   │  5.   │ Proceso   │
+     │                  │                   │       │ IA        │
+     │                  │                   │       │           │
+     │                  │                   │<──────┘           │
+     │                  │                   │                   │
+     │                  │  6. JSON:        │                   │
+     │                  │  {introduction,  │                   │
+     │                  │   redaction_req} │                   │
+     │                  │<─────────────────│                   │
+     │                  │                   │                   │
+     │  7. Muestra      │                   │                   │
+     │  mensaje de      │                   │                   │
+     │  bienvenida      │                   │                   │
+     │<─────────────────│                   │                   │
+     │                  │                   │                   │
+     │  8. Escribe      │                   │                   │
+     │  redacción       │                   │                   │
+     │─────────────────>│                   │                   │
+     │                  │                   │                   │
+     │                  │  9. POST /api/   │                   │
+     │                  │     correction   │                   │
+     │                  │  {user_prompt}   │                   │
+     │                  │─────────────────>│                   │
+     │                  │                   │                   │
+     │                  │  10. Prompt:     │                   │
+     │                  │  correction.txt  │                   │
+     │                  │─────────────────>│                   │
+     │                  │                   │───────┐           │
+     │                  │                   │       │           │
+     │                  │                   │  11.  │ Analiza   │
+     │                  │                   │       │ errores   │
+     │                  │                   │       │           │
+     │                  │                   │<──────┘           │
+     │                  │                   │                   │
+     │                  │  12. JSON:       │                   │
+     │                  │  {corrected_text, │                   │
+     │                  │   errors,        │                   │
+     │                  │   evaluation}    │                   │
+     │                  │<─────────────────│                   │
+     │                  │                   │                   │
+     │  13. Muestra    │                   │                   │
+     │  corrección      │                   │                   │
+     │<─────────────────│                   │                   │
+     │                  │                   │                   │
+     │                  │  14. POST /api/  │                   │
+     │                  │     exercises    │                   │
+     │                  │  {original_text, │                   │
+     │                  │   corrected_text}│                   │
+     │                  │─────────────────>│                   │
+     │                  │                   │                   │
+     │                  │  15. Prompt:     │                   │
+     │                  │  exercises.txt   │                   │
+     │                  │─────────────────>│                   │
+     │                  │                   │───────┐           │
+     │                  │                   │       │           │
+     │                  │                   │  16.  │ Genera   │
+     │                  │                   │       │ ejercicios│
+     │                  │                   │       │           │
+     │                  │                   │<──────┘           │
+     │                  │                   │                   │
+     │                  │  17. JSON:       │                   │
+     │                  │  {tasks: [...]}  │                   │
+     │                  │<─────────────────│                   │
+     │                  │                   │                   │
+     │  18. Muestra     │                   │                   │
+     │  ejercicios     │                   │                   │
+     │<─────────────────│                   │                   │
+     │                  │                   │                   │
+
+================================================================================
+                    CONTINUACIÓN: EJERCICIOS Y EVALUACIÓN
+================================================================================
+
+     │  19. Resuelve    │                   │                   │
+     │  ejercicio 1    │                   │                   │
+     │─────────────────>│                   │                   │
+     │                  │                   │                   │
+     │  20. Clic en    │                   │                   │
+     │  "Continue"     │                   │                   │
+     │─────────────────>│                   │                   │
+     │                  │                   │                   │
+     │  21. Resuelve   │                   │                   │
+     │  más ejercicios │                   │                   │
+     │─────────────────>│                   │                   │
+     │                  │                   │                   │
+     │  22. Clic en    │                   │                   │
+     │  "Continue"     │                   │                   │
+     │─────────────────>│                   │                   │
+     │                  │                   │                   │
+     │  23. Clic en    │                   │                   │
+     │  "Continue"     │                   │                   │
+     │  (último)       │                   │                   │
+     │─────────────────>│                   │                   │
+     │                  │                   │                   │
+     │                  │  24. POST /api/  │                   │
+     │                  │     exercise_     │                   │
+     │                  │     correction    │                   │
+     │                  │  {exercises[]}    │                   │
+     │                  │─────────────────>│                   │
+     │                  │                   │                   │
+     │                  │  25. Prompt:     │                   │
+     │                  │  exercise_       │                   │
+     │                  │  correction.txt  │                   │
+     │                  │─────────────────>│                   │
+     │                  │                   │───────┐           │
+     │                  │                   │       │           │
+     │                  │                   │  26.  │ Evalúa   │
+     │                  │                   │       │ respuestas│
+     │                  │                   │       │           │
+     │                  │                   │<──────┘           │
+     │                  │                   │                   │
+     │                  │  27. JSON:       │                   │
+     │                  │  {corrections[], │                   │
+     │                  │   continue_      │                   │
+     │                  │   practice}      │                   │
+     │                  │<─────────────────│                   │
+     │                  │                   │                   │
+     │  28. Si necesita │                   │                   │
+     │  más práctica   │                   │                   │
+     │<─────────────────│                   │                   │
+     │                  │                   │                   │
+     │  29. Más        │                   │                   │
+     │  ejercicios     │                   │                   │
+     │  (vá al paso 21)│                   │                   │
+     │─────────────────>│                   │                   │
+     │                  │                   │                   │
+     │  30. Escribe    │                   │                   │
+     │  redacción      │                   │                   │
+     │  final          │                   │                   │
+     │─────────────────>│                   │                   │
+     │                  │                   │                   │
+     │                  │  31. POST /api/ │                   │
+     │                  │     evaluation   │                   │
+     │                  │  {redaction,     │                   │
+     │                  │   prev_eval,     │                   │
+     │                  │   ex_evaluation} │                   │
+     │                  │─────────────────>│                   │
+     │                  │                   │                   │
+     │                  │  32. Prompt:     │                   │
+     │                  │  evaluation.txt  │                   │
+     │                  │─────────────────>│                   │
+     │                  │                   │───────┐           │
+     │                  │                   │       │           │
+     │                  │                   │  33.  │ Evalúa   │
+     │                  │                   │       │ progreso  │
+     │                  │                   │       │           │
+     │                  │                   │<──────┘           │
+     │                  │                   │                   │
+     │                  │  34. JSON:       │                   │
+     │                  │  {evaluation,    │                   │
+     │                  │   score}        │                   │
+     │                  │<─────────────────│                   │
+     │                  │                   │                   │
+     │  35. Muestra    │                   │                   │
+     │  evaluación     │                   │                   │
+     │  final + nota   │                   │                   │
+     │<─────────────────│                   │                   │
+
+================================================================================
+                         DETALLE DE OPERACIONES
+================================================================================
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 1. INTRODUCCIÓN (/api/introduction)                                       │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ Frontend → Backend: {user_prompt: ""}                                      │
+│ Backend → Prompt Service: "introduction.txt"                                │
+│ Prompt Service → IA: "Eres un asistente para app de inglés para niños..."  │
+│ IA → Backend: {introduction, redaction_request}                            │
+│ Backend → Frontend: JSON con mensajes de bienvenida                         │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 2. CORRECCIÓN (/api/correction)                                            │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ Frontend → Backend: {user_prompt: "texto del estudiante", sys_prompt: ""} │
+│ Backend → Analysis Service → Prompt Service: "correction.txt"              │
+│ Prompt Service → Model Service → IA (GPT-4):                               │
+│   - Analiza texto                                                          │
+│   - Identifica errores (gramaticales, ortográficos, conectores)            │
+│   - Genera corrección                                                       │
+│ IA → Backend: {corrected_text, errors[], answer, evaluation}              │
+│ Backend → Frontend: JSON con corrección                                     │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 3. EJERCICIOS (/api/exercises)                                             │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ Frontend → Backend: {original_text, corrected_text}                         │
+│ Backend → Prompt Service: "exercises.txt"                                   │
+│ Prompt Service → IA: "Basándote en la corrección, crea 3 ejercicios..."    │
+│ IA → Backend: {tasks: [{instructions, skill, type, exercises[]}]}          │
+│ Backend → Frontend: JSON con ejercicios                                     │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 4. CORRECCIÓN DE EJERCICIOS (/api/exercise_correction)                     │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ Frontend → Backend: [{original_statement, student_answer, correct_answer}] │
+│ Backend → Prompt Service: "exercise_correction.txt"                         │
+│ Prompt Service → IA: "Compara respuestas con soluciones..."                │
+│ IA → Backend: {corrections[], feedback_summary, continue_practice}        │
+│ Backend → Frontend: JSON con correcciones                                   │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 5. EVALUACIÓN FINAL (/api/evaluation)                                      │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ Frontend → Backend: {redaction, previous_evaluation, exercises_evaluation}  │
+│ Backend → Prompt Service: "evaluation.txt"                                   │
+│ Prompt Service → IA: "Evalúa la nueva redacción comparando con anterior..." │
+│ IA → Backend: {correction_summary, evaluation, score}                      │
+│ Backend → Frontend: JSON con evaluación y puntuación (0-10)                 │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+================================================================================
+                         COMPONENTES DEL FRONTEND
+================================================================================
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ HomeController (Flujo principal)                                            │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ ├── InputRedactionController → InputRedactionView (escribir texto)        │
+│ ├── CorrectionController → CorrectionView (mostrar corrección)             │
+│ ├── ExercisesController → ExercisesView (gestionar ejercicios)             │
+│ │   └── ExerciseController → ExerciseView (ejercicio individual)            │
+│ │       ├── TextboxComponent (fill in the blank)                            │
+│       └── SelectComponent (multiple choice)                                 │
+│ └── EvaluationController → EvaluationView (mostrar evaluación)              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+================================================================================
+                         MODELOS DE DATOS
+================================================================================
+
+CorrectionResponse:
+{
+  original_text: string,
+  corrected_text: string,
+  errors: [{ error, type, correction, description }],
+  answer: string,
+  evaluation: string
+}
+
+ExercisesResponse:
+{
+  tasks: [{
+    instructions: string,
+    skill: string,
+    type: "fillBlank" | "multiple" | "textFree",
+    exercises: [{ exercise, solution, hint, options }]
+  }]
+}
+
+ExerciseCorrectionResponse:
+{
+  corrections: [{ definitive_correction, correction, feedback }],
+  feedback_summary: string,
+  correction_summary: string,
+  continue_practice: boolean,
+  correct_answers: number
+}
+
+EvaluationResponse:
+{
+  correction_summary: string,
+  evaluation: string,
+  score: number (0-10)
+}
+
+================================================================================

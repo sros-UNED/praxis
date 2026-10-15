@@ -1,0 +1,288 @@
+"""
+Tests del backend de teacherai. No llaman a ningún modelo real: la función que
+habla con el LLM se sustituye por un doble.
+
+Ejecutar desde backend/:
+    python -m unittest discover -s tests -v
+"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+# --- Entorno de pruebas: BD temporal y secretos falsos (antes de importar la app) ---
+_tmpdir = tempfile.mkdtemp()
+os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmpdir, 'test.db')}"
+os.environ["JWT_SECRET_KEY"] = "test-secret-key-with-at-least-32-characters!"
+os.environ.setdefault("OPENAI_API_KEY", "test")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+try:
+    import bcrypt  # noqa: F401
+except ImportError:  # entorno sin bcrypt compilado: doble mínimo solo para tests
+    import hashlib
+    import types
+
+    fake = types.ModuleType("bcrypt")
+    fake.gensalt = lambda: b"salt"
+    fake.hashpw = lambda pw, salt: b"h$" + hashlib.sha256(pw).hexdigest().encode()
+    fake.checkpw = lambda pw, hashed: fake.hashpw(pw, b"") == hashed
+    sys.modules["bcrypt"] = fake
+
+from app import create_app  # noqa: E402
+from llm import LLMError  # noqa: E402
+from llm.client import _extract_json  # noqa: E402
+
+
+class ApiTestCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = create_app()
+        cls.app.testing = True
+        cls.client = cls.app.test_client()
+        cls.teacher = cls._register_and_login("teacher@test.es", "teacher")
+        cls.student = cls._register_and_login("student@test.es", "student")
+        cls.student2 = cls._register_and_login("student2@test.es", "student")
+
+    @classmethod
+    def _register_and_login(cls, email, role):
+        cls.client.post("/api/auth/register", json={
+            "username": email.split("@")[0], "email": email, "password": "pw123456", "role": role})
+        r = cls.client.post("/api/auth/login", json={"email": email, "password": "pw123456"})
+        return {"Authorization": f"Bearer {r.get_json()['token']}"}
+
+    def setUp(self):
+        self.llm_calls = []
+        self.llm_response = {"ok": True}
+
+        def fake_complete_json(system_prompt, user_input):
+            self.llm_calls.append({"system": system_prompt, "user": user_input})
+            if isinstance(self.llm_response, Exception):
+                raise self.llm_response
+            return self.llm_response
+
+        patcher = mock.patch("teaching.tasks.complete_json", side_effect=fake_complete_json)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class TestAuth(ApiTestCase):
+    def test_login_and_me(self):
+        r = self.client.get("/api/auth/me", headers=self.student)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["user"]["role"], "student")
+
+    def test_login_wrong_password(self):
+        r = self.client.post("/api/auth/login", json={"email": "student@test.es", "password": "bad"})
+        self.assertEqual(r.status_code, 401)
+
+    def test_register_missing_fields(self):
+        r = self.client.post("/api/auth/register", json={"email": "x@test.es"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_invalid_token(self):
+        r = self.client.get("/api/auth/me", headers={"Authorization": "Bearer nope"})
+        self.assertEqual(r.status_code, 401)
+
+
+class TestAiRoutes(ApiTestCase):
+    def test_ai_routes_require_token(self):
+        for path in ["/api/correction", "/api/exercises", "/api/exercise_correction",
+                     "/api/evaluation", "/api/introduction", "/api/summary"]:
+            r = self.client.post(path, json={"user_prompt": "hi", "sys_prompt": ""})
+            self.assertEqual(r.status_code, 401, path)
+        self.assertEqual(self.llm_calls, [])
+
+    def test_correction_contract(self):
+        self.llm_response = {"corrected_text": "The answer is correct.", "errors": []}
+        r = self.client.post("/api/correction", headers=self.student,
+                             json={"user_prompt": "The answer are correct.", "sys_prompt": "IGNORED"})
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertEqual(body["status"], "success")
+        self.assertEqual(json.loads(body["answer"]), self.llm_response)
+        call = self.llm_calls[0]
+        self.assertEqual(call["user"], "The answer are correct.")
+        self.assertIn("identify errors", call["system"])   # prompt de correction.txt
+        self.assertNotIn("IGNORED", call["system"])        # el sys_prompt del cliente se ignora
+
+    def test_correction_requires_text(self):
+        r = self.client.post("/api/correction", headers=self.student, json={"user_prompt": "  "})
+        self.assertEqual(r.status_code, 400)
+
+    def test_exercises_receive_student_data(self):
+        """Antes este endpoint perdía el texto y los errores del alumno."""
+        payload = {"original_text": "I goed home", "corrected_text": "I went home",
+                   "errors_count": {"grammatical": 1}}
+        self.llm_response = {"tasks": [{"type": "multiple", "exercises": [{"exercise": "q"}]}]}
+        r = self.client.post("/api/exercises", headers=self.student,
+                             json={"user_prompt": json.dumps(payload), "sys_prompt": ""})
+        self.assertEqual(r.status_code, 200)
+        sent = json.loads(self.llm_calls[0]["user"])
+        self.assertEqual(sent, payload)
+
+    def test_exercises_forward_error_list(self):
+        errors = [{"error": "goed", "type": "grammatical", "correction": "went",
+                   "description": "Irregular past", "extra": "ignored"}]
+        payload = {"original_text": "I goed", "corrected_text": "I went",
+                   "errors_count": {"grammatical": 1}, "errors": errors}
+        self.client.post("/api/exercises", headers=self.student,
+                         json={"user_prompt": json.dumps(payload)})
+        sent = json.loads(self.llm_calls[0]["user"])
+        self.assertEqual(sent["errors"], [{"error": "goed", "type": "grammatical",
+                                           "correction": "went", "description": "Irregular past"}])
+
+    def test_fill_blank_exercises_always_have_a_gap(self):
+        self.llm_response = {"tasks": [
+            {"type": "fillBlank", "instructions": "i", "skill": "prepositions", "exercises": [
+                {"exercise": "She arrived ___ the airport.", "solution": "at"},
+                {"exercise": "We met ..... Monday.", "solution": "on"},
+                {"exercise": "He lives in London.", "solution": "in"},        # solución dentro de la frase
+                {"exercise": "They travelled by train.", "solution": "on"},   # imposible saber el hueco
+            ]},
+            {"type": "multiple", "instructions": "i", "skill": "s", "exercises": [
+                {"exercise": "Pick one", "solution": "a", "options": ["a", "b", "c"]}]},
+        ]}
+        r = self.client.post("/api/exercises", headers=self.student,
+                             json={"original_text": "x", "corrected_text": "y", "errors_count": {}})
+        tasks = json.loads(r.get_json()["answer"])["tasks"]
+        sentences = [e["exercise"] for e in tasks[0]["exercises"]]
+        self.assertEqual(sentences, ["She arrived ___ the airport.", "We met ___ Monday.", "He lives ___ London."])
+        self.assertEqual(tasks[1]["type"], "multiple")
+
+    def test_exercises_without_valid_tasks_returns_error(self):
+        self.llm_response = {"tasks": [{"type": "fillBlank", "exercises": [
+            {"exercise": "No gap here.", "solution": "zzz"}]}]}
+        r = self.client.post("/api/exercises", headers=self.student,
+                             json={"original_text": "x", "corrected_text": "y", "errors_count": {}})
+        self.assertEqual(r.status_code, 502)
+        self.assertEqual(len(self.llm_calls), 2)   # se reintentó una vez
+
+    def test_exercises_accepts_top_level_fields(self):
+        payload = {"original_text": "a", "corrected_text": "b", "errors_count": {"connectors": 2}}
+        self.client.post("/api/exercises", headers=self.student, json=payload)
+        self.assertEqual(json.loads(self.llm_calls[0]["user"]), payload)
+
+    def test_introduction_with_empty_prompt(self):
+        self.llm_response = {"introduction": "Hi", "redaction_request": "Write"}
+        r = self.client.post("/api/introduction", headers=self.student, json={"user_prompt": ""})
+        self.assertEqual(json.loads(r.get_json()["answer"])["introduction"], "Hi")
+
+    def test_llm_error_returns_502(self):
+        self.llm_response = LLMError("boom")
+        r = self.client.post("/api/evaluation", headers=self.student, json={"user_prompt": "{}"})
+        self.assertEqual(r.status_code, 502)
+        self.assertEqual(r.get_json()["status"], "error")
+
+
+class TestCourses(ApiTestCase):
+    def test_teacher_course_lifecycle(self):
+        r = self.client.post("/api/courses", headers=self.teacher, json={"name": "B2 English"})
+        self.assertEqual(r.status_code, 201)
+        course_id = r.get_json()["course"]["id"]
+
+        r = self.client.get(f"/api/courses/{course_id}", headers=self.student)
+        self.assertEqual(r.status_code, 200)   # antes: error 500
+        self.assertEqual(r.get_json()["course"]["name"], "B2 English")
+
+        r = self.client.post(f"/api/courses/{course_id}/enroll", headers=self.teacher,
+                             json={"student_email": "student@test.es"})
+        self.assertEqual(r.status_code, 201)
+
+        r = self.client.get(f"/api/courses/{course_id}/students", headers=self.teacher)
+        self.assertEqual(len(r.get_json()["students"]), 1)
+
+        r = self.client.get("/api/courses", headers=self.student)
+        self.assertIn(course_id, [c["id"] for c in r.get_json()["courses"]])
+
+        r = self.client.get(f"/api/courses/{course_id}/report/export", headers=self.teacher)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.mimetype, "application/pdf")
+
+        r = self.client.put(f"/api/courses/{course_id}", headers=self.teacher, json={"name": "B2+"})
+        self.assertEqual(r.status_code, 200)
+
+        r = self.client.delete(f"/api/courses/{course_id}", headers=self.teacher)
+        self.assertEqual(r.status_code, 200)
+
+    def test_student_cannot_create_course(self):
+        r = self.client.post("/api/courses", headers=self.student, json={"name": "X"})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.get_json()["message"], "Only teachers can create courses")
+
+    def test_self_enroll(self):
+        course_id = self.client.post("/api/courses", headers=self.teacher,
+                                     json={"name": "Self"}).get_json()["course"]["id"]
+        r = self.client.get("/api/courses/available", headers=self.student2)
+        self.assertIn(course_id, [c["id"] for c in r.get_json()["courses"]])
+        r = self.client.post("/api/courses/enroll", headers=self.student2, json={"course_id": course_id})
+        self.assertEqual(r.status_code, 201)
+        r = self.client.post("/api/courses/enroll", headers=self.student2, json={"course_id": course_id})
+        self.assertEqual(r.status_code, 400)
+
+    def test_teacher_stats_and_student_report(self):
+        self.assertEqual(self.client.get("/api/teacher/stats", headers=self.teacher).status_code, 200)
+        self.assertEqual(self.client.get("/api/teacher/stats", headers=self.student).status_code, 403)
+
+    def test_public_course_list(self):
+        self.assertEqual(self.client.get("/api/courses/list").status_code, 200)
+
+
+class TestSessions(ApiTestCase):
+    def _save(self, headers):
+        exercises = [{"question": f"q{i}", "student_answer": "a" if i < 3 else "",
+                      "correct_answer": "a", "order_index": i} for i in range(6)]
+        r = self.client.post("/api/exercises/session", headers=headers, json={
+            "topic": "Practice Session", "score": 0, "exercise_type": "practice",
+            "responses": {"original_text": "x"}, "exercises": exercises})
+        self.assertEqual(r.status_code, 201)
+        return r.get_json()["session"]["id"]
+
+    def test_save_get_update(self):
+        sid = self._save(self.student)
+        r = self.client.get(f"/api/exercises/session/{sid}", headers=self.student)
+        self.assertEqual(r.get_json()["session"]["responses"], {"original_text": "x"})
+
+        r = self.client.put(f"/api/exercises/session/{sid}", headers=self.student, json={
+            "score": 8, "exercises": [{"order_index": 3, "student_answer": "a", "is_correct": True,
+                                       "correction": "ok", "feedback": "bien"}]})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["session"]["score"], 8)
+
+    def test_cannot_update_other_users_session(self):
+        sid = self._save(self.student)
+        r = self.client.put(f"/api/exercises/session/{sid}", headers=self.student2, json={"score": 10})
+        self.assertEqual(r.status_code, 404)
+        r = self.client.get(f"/api/exercises/session/{sid}", headers=self.student2)
+        self.assertEqual(r.status_code, 404)
+
+    def test_sessions_progress(self):
+        sid = self._save(self.student2)
+        sessions = self.client.get("/api/sessions", headers=self.student2).get_json()["sessions"]
+        s = next(x for x in sessions if x["id"] == sid)
+        self.assertEqual(s["total_exercises"], 2)       # 6 preguntas = 2 grupos
+        self.assertEqual(s["completed_exercises"], 1)   # solo el primer grupo respondido
+        self.assertEqual(s["status"], "in_progress")
+
+        self.assertEqual(self.client.get("/api/exercises/sessions", headers=self.student2).status_code, 200)
+        self.assertEqual(self.client.get("/api/exercises/stats", headers=self.student2).status_code, 200)
+
+
+class TestLlmJsonParsing(unittest.TestCase):
+    def test_plain_json(self):
+        self.assertEqual(_extract_json('{"a": 1}'), {"a": 1})
+
+    def test_json_with_surrounding_text(self):
+        self.assertEqual(_extract_json('Sure! {"a": 1} Hope it helps'), {"a": 1})
+
+    def test_invalid(self):
+        with self.assertRaises(LLMError):
+            _extract_json("no json here")
+        with self.assertRaises(LLMError):
+            _extract_json("[1, 2]")
+
+
+if __name__ == "__main__":
+    unittest.main()

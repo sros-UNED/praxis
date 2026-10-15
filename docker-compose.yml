@@ -1,0 +1,23 @@
+version: "3.3"
+
+services:
+  backend:
+    image: linhdpostdata/tfg_septiembre_2025-main-backend:latest
+    ports:
+      - "${BACKEND_PORT:-5000}:5000"
+    env_file:
+      - .env
+    environment:
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:8080}
+      - FLASK_DEBUG=${FLASK_DEBUG:-False}
+    volumes:
+      - ./backend/instance:/app/instance
+
+  frontend:
+    image: linhdpostdata/tfg_septiembre_2025-main-frontend:latest
+    ports:
+      - "${FRONTEND_PORT:-8081}:80"
+    environment:
+      - VITE_BACKEND_URL=${VITE_BACKEND_URL:-http://localhost:5000}
+

@@ -1,0 +1,10 @@
+flask
+flask-cors
+python-dotenv
+openai
+SQLAlchemy
+PyJWT
+bcrypt
+reportlab
+gunicorn
+psycopg2-binary

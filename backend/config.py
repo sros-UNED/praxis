@@ -1,0 +1,49 @@
+"""
+Configuración central del backend. Todo se lee de variables de entorno (.env).
+"""
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# --- Flask / servidor ---
+FLASK_DEBUG = os.getenv("FLASK_DEBUG", "False").lower() in ("true", "1", "yes")
+PORT = int(os.getenv("PORT", "5000"))
+CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
+
+# --- Modelo de lenguaje ---
+# LLM_PROVIDER: openai | ollama | together
+# Los tres exponen una API compatible con OpenAI, así que se usa un único cliente.
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "openai").lower()
+
+_PROVIDER_DEFAULTS = {
+    "openai": {
+        "model": "gpt-4o-2024-08-06",
+        "base_url": None,
+        "api_key_env": "OPENAI_API_KEY",
+    },
+    "ollama": {
+        "model": "llama3",
+        "base_url": "http://localhost:11434/v1",
+        "api_key_env": None,  # Ollama no necesita clave
+    },
+    "together": {
+        "model": "meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo",
+        "base_url": "https://api.together.xyz/v1",
+        "api_key_env": "TOGETHER_API_KEY",
+    },
+}
+
+if LLM_PROVIDER not in _PROVIDER_DEFAULTS:
+    raise ValueError(
+        f"LLM_PROVIDER='{LLM_PROVIDER}' no válido. Usa: {', '.join(_PROVIDER_DEFAULTS)}"
+    )
+
+_defaults = _PROVIDER_DEFAULTS[LLM_PROVIDER]
+LLM_MODEL = os.getenv("LLM_MODEL", _defaults["model"])
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", _defaults["base_url"])
+LLM_API_KEY = (
+    os.getenv(_defaults["api_key_env"]) if _defaults["api_key_env"] else "ollama"
+)
+LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.8"))
+LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "120"))
