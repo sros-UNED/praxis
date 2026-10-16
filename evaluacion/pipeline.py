@@ -174,9 +174,12 @@ class _ContextoSimulado:
 CTX = _ContextoSimulado()
 
 
-def _simular(system_prompt: str, user_prompt: str) -> dict:
+def _simular(system_prompt: str, user_prompt: str, temperature=None) -> dict:
     """
     Sustituto de `llm.client.complete_json` para el modo --dry-run.
+
+    Acepta `temperature` porque desde la temperatura por tarea el cliente real
+    la recibe siempre; el doble la ignora, pero debe admitirla en la firma.
 
     Devuelve un dict sintetico coherente con el esquema que pide cada prompt.
     Identifica la etapa por el contenido del prompt de sistema, que es el

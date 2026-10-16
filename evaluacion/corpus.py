@@ -59,11 +59,20 @@ class Edicion:
 class Redaccion:
     """Una redaccion del corpus con su verdad-terreno."""
 
+    # Identificador UNICO de la redaccion. En el FCE cada examen contiene dos
+    # tareas de escritura que comparten el mismo identificador de examen, asi
+    # que aqui se le anade el numero de tarea: "TR1*0102*2000*01#q1". Sin esto
+    # 526 redacciones espanolas se reducirian a 264 identificadores y cualquier
+    # recuento por redaccion mezclaria dos textos distintos.
     id: str
     texto: str
     ediciones: list[Edicion]
     corpus: str
     split: str
+    # Identificador del examen (compartido por las dos tareas) y numero de
+    # tarea. `nota_global` es del examen; `nota_redaccion`, de la tarea.
+    id_examen: str | None = None
+    tarea: str | None = None
     l1: str | None = None
     cefr: str | None = None
     edad: str | None = None
@@ -189,13 +198,16 @@ def cargar_fce(split: str = "test", destino: Path = DIR_DATASETS) -> list[Redacc
             )
         for reg in _leer_jsonl(ruta):
             anotadores = reg.get("edits", [])
+            tarea = str(reg.get("q") or "?")
             salida.append(
                 Redaccion(
-                    id=reg["id"],
+                    id=f"{reg['id']}#q{tarea}",
                     texto=reg["text"],
                     ediciones=_ediciones_del_primer_anotador(anotadores),
                     corpus="fce",
                     split=sp,
+                    id_examen=reg["id"],
+                    tarea=tarea,
                     l1=reg.get("l1"),
                     edad=reg.get("age"),
                     nota_redaccion=_a_float(reg.get("answer-s")),
