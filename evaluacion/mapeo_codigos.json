@@ -34,8 +34,8 @@
     "DN": "gramatical",
     "DQ": "gramatical",
     "DT": "gramatical",
-    "DV": "ortografico",
-    "DY": "ortografico",
+    "DV": "gramatical",
+    "DY": "gramatical",
     "FA": "gramatical",
     "FD": "gramatical",
     "FJ": "gramatical",
@@ -43,12 +43,12 @@
     "FQ": "gramatical",
     "FV": "gramatical",
     "FY": "gramatical",
-    "IA": "ortografico",
+    "IA": "gramatical",
     "ID": "gramatical",
-    "IJ": "ortografico",
-    "IN": "ortografico",
+    "IJ": "gramatical",
+    "IN": "gramatical",
     "IQ": "gramatical",
-    "IV": "ortografico",
+    "IV": "gramatical",
     "IY": "gramatical",
     "L": "gramatical",
     "M": "gramatical",
@@ -90,5 +90,8 @@
     "UY": "gramatical",
     "W": "gramatical",
     "X": "gramatical"
+  },
+  "notas": {
+    "ortografico": "Solo errores de ESCRITURA de la palabra (codigos S*). La flexion (I*) y la derivacion (D*) se cuentan como gramaticales por decision del autor del contrato el 16/10/2026: 'orthographic' en prompts/correction.txt significa como se escribe la palabra, no su morfologia."
   }
 }
