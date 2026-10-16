@@ -10,6 +10,7 @@ import os
 import re
 from functools import lru_cache
 
+import config
 from llm import LLMError, complete_json
 from teaching.metrics import text_metrics
 
@@ -30,7 +31,13 @@ def load_prompt(name: str) -> str:
 def _run(prompt_name: str, user_input) -> dict:
     if not isinstance(user_input, str):
         user_input = json.dumps(user_input, ensure_ascii=False)
-    return complete_json(load_prompt(prompt_name), user_input)
+    # Cada tarea tiene su propia temperatura: el diagnóstico y la calificación
+    # van a 0 para ser reproducibles, la generación de ejercicios más alta para
+    # que no salgan tres ejercicios calcados. Ver config.temperature_for.
+    return complete_json(
+        load_prompt(prompt_name), user_input,
+        temperature=config.temperature_for(prompt_name),
+    )
 
 
 def introduction() -> dict:

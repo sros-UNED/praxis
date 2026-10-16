@@ -57,8 +57,9 @@ class ApiTestCase(unittest.TestCase):
         self.llm_calls = []
         self.llm_response = {"ok": True}
 
-        def fake_complete_json(system_prompt, user_input):
-            self.llm_calls.append({"system": system_prompt, "user": user_input})
+        def fake_complete_json(system_prompt, user_input, temperature=None):
+            self.llm_calls.append({"system": system_prompt, "user": user_input,
+                                   "temperature": temperature})
             if isinstance(self.llm_response, Exception):
                 raise self.llm_response
             return self.llm_response

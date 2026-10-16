@@ -78,6 +78,10 @@ def exercises():
             data.get("original_text", ""),
             data.get("corrected_text", ""),
             data.get("errors_count", {}),
+            # Sin esto el generador solo recibe CUANTOS errores hubo de cada
+            # tipo, no cuales, y no puede dirigir un ejercicio a un error
+            # concreto del alumno. generate_exercises ya sanea la lista.
+            data.get("errors"),
         ),
     )
 

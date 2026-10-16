@@ -52,8 +52,14 @@ def _extract_json(raw: str) -> dict:
     return data
 
 
-def complete_text(system_prompt: str, user_prompt: str, json_mode: bool = False) -> str:
-    """Una llamada al modelo. Devuelve el texto de la respuesta."""
+def complete_text(system_prompt: str, user_prompt: str, json_mode: bool = False,
+                  temperature: float = None) -> str:
+    """
+    Una llamada al modelo. Devuelve el texto de la respuesta.
+
+    `temperature` permite ajustarla por tarea (ver config.temperature_for); si
+    no se indica, se usa config.LLM_TEMPERATURE.
+    """
     messages = [
         {"role": "system", "content": system_prompt},
         # Algunos proveedores rechazan mensajes vacíos
@@ -62,7 +68,7 @@ def complete_text(system_prompt: str, user_prompt: str, json_mode: bool = False)
     kwargs = {
         "model": config.LLM_MODEL,
         "messages": messages,
-        "temperature": config.LLM_TEMPERATURE,
+        "temperature": config.LLM_TEMPERATURE if temperature is None else temperature,
     }
     if json_mode:
         kwargs["response_format"] = {"type": "json_object"}
@@ -83,21 +89,23 @@ def complete_text(system_prompt: str, user_prompt: str, json_mode: bool = False)
             raise LLMError(f"Error llamando al modelo: {e}") from e
 
     logger.info(
-        "LLM %s/%s respondió en %.1fs", config.LLM_PROVIDER, config.LLM_MODEL, time.time() - start
+        "LLM %s/%s t=%.2f respondió en %.1fs",
+        config.LLM_PROVIDER, config.LLM_MODEL, kwargs["temperature"], time.time() - start
     )
     return response.choices[0].message.content or ""
 
 
-def complete_json(system_prompt: str, user_prompt: str) -> dict:
+def complete_json(system_prompt: str, user_prompt: str,
+                  temperature: float = None) -> dict:
     """Llama al modelo en modo JSON y devuelve un dict. Reintenta una vez si el JSON es inválido."""
     system_prompt = (
         system_prompt.rstrip()
         + "\n\nIMPORTANT: Answer ONLY with a valid JSON object. No greetings, no explanations."
     )
-    raw = complete_text(system_prompt, user_prompt, json_mode=True)
+    raw = complete_text(system_prompt, user_prompt, json_mode=True, temperature=temperature)
     try:
         return _extract_json(raw)
     except LLMError:
         logger.warning("JSON inválido del modelo, reintentando una vez")
-        raw = complete_text(system_prompt, user_prompt, json_mode=True)
+        raw = complete_text(system_prompt, user_prompt, json_mode=True, temperature=temperature)
         return _extract_json(raw)

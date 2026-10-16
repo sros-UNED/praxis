@@ -47,3 +47,34 @@ LLM_API_KEY = (
 )
 LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.8"))
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "120"))
+
+# --- Temperatura por tarea ---
+# No todas las tareas quieren lo mismo. Diagnosticar y calificar deben ser
+# reproducibles: el mismo texto debería recibir el mismo veredicto, así que van
+# a 0. Generar ejercicios agradece variedad, porque tres ejercicios calcados
+# sobre el mismo error son peor material didáctico; los textos de cortesía,
+# igual.
+#
+# Cada tarea se puede forzar con LLM_TEMPERATURE_<TAREA>, por ejemplo
+# LLM_TEMPERATURE_CORRECTION=0.3. Las tareas no listadas usan LLM_TEMPERATURE.
+# Para volver al comportamiento anterior (una sola temperatura para todo) basta
+# con exportar LLM_TEMPERATURE_CORRECTION, _EVALUATION y _EXERCISE_CORRECTION
+# con el mismo valor que LLM_TEMPERATURE.
+_TASK_TEMPERATURE_DEFAULTS = {
+    "correction": 0.0,           # diagnóstico: reproducible
+    "evaluation": 0.0,           # calificación: reproducible
+    "exercise_correction": 0.0,  # corrección de respuestas: reproducible
+    "exercises": LLM_TEMPERATURE,    # generación: variedad deseable
+    "introduction": LLM_TEMPERATURE,
+    "summary": LLM_TEMPERATURE,
+}
+
+LLM_TEMPERATURE_BY_TASK = {
+    tarea: float(os.getenv(f"LLM_TEMPERATURE_{tarea.upper()}", defecto))
+    for tarea, defecto in _TASK_TEMPERATURE_DEFAULTS.items()
+}
+
+
+def temperature_for(task: str) -> float:
+    """Temperatura configurada para una tarea, con LLM_TEMPERATURE de reserva."""
+    return LLM_TEMPERATURE_BY_TASK.get(task, LLM_TEMPERATURE)
