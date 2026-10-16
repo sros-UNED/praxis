@@ -79,6 +79,11 @@ USUARIO_ARNES = {
 # llm.client.complete_text. Cada entrada: {directo, recuperable, caracteres}.
 REGISTRO_LLM: list[dict] = []
 
+# `llm.client.complete_json` autentico, guardado la primera vez que se levanta
+# un Pipeline. Permite deshacer el doble del dry-run cuando en el mismo proceso
+# se hace despues una ejecucion real.
+_COMPLETE_JSON_REAL = None
+
 
 @dataclass
 class Respuesta:
@@ -366,16 +371,27 @@ class Pipeline:
         self._token = self._autenticar()
 
         REGISTRO_LLM.clear()
+        # El modo se aplica SIEMPRE en las dos direcciones, no solo al activar
+        # el dry-run. Si solo se instala el doble, una ejecucion real posterior
+        # en el mismo proceso (una bateria de pruebas, un cuaderno) seguiria
+        # usandolo y daria cero llamadas al proveedor sin decirlo.
+        import llm.client as cliente_llm      # noqa: E402
+        from teaching import tasks            # noqa: E402
+
+        global _COMPLETE_JSON_REAL
+        if _COMPLETE_JSON_REAL is None:
+            _COMPLETE_JSON_REAL = cliente_llm.complete_json
+
         if dry_run:
             # Se sustituye la unica funcion que llama al proveedor. Las tareas de
             # teaching/tasks.py la importaron por nombre, asi que hay que
             # sustituirla tambien alli.
-            import llm.client as cliente_llm      # noqa: E402
-            from teaching import tasks            # noqa: E402
             cliente_llm.complete_json = _simular
             tasks.complete_json = _simular
             self._nota_modelo = "SIMULADO (--dry-run): no se ha llamado a ningun proveedor"
         else:
+            cliente_llm.complete_json = _COMPLETE_JSON_REAL
+            tasks.complete_json = _COMPLETE_JSON_REAL
             self._instrumentar_cliente()
             self._nota_modelo = (
                 f"real: proveedor={config.LLM_PROVIDER} modelo={config.LLM_MODEL} "
@@ -417,12 +433,20 @@ class Pipeline:
 
         original = cliente_llm.complete_text
 
-        def complete_text_instrumentado(system_prompt, user_prompt, json_mode=False):
-            crudo = original(system_prompt, user_prompt, json_mode=json_mode)
+        # La firma se deja abierta a proposito (*args, **kwargs). El envoltorio
+        # solo observa; cualquier parametro que el backend anada en el futuro
+        # debe atravesarlo intacto. Fijar la firma costo una tanda de 526
+        # llamadas el 16/10/2026: al anadir `temperature` al cliente, las 526
+        # fallaron con TypeError.
+        def complete_text_instrumentado(system_prompt, user_prompt,
+                                        json_mode=False, *args, **kwargs):
+            crudo = original(system_prompt, user_prompt,
+                             json_mode=json_mode, *args, **kwargs)
             _, estado = parsear_json(crudo)
             REGISTRO_LLM.append({
                 "estado_json_crudo": estado,
                 "json_mode": json_mode,
+                "temperatura": kwargs.get("temperature"),
                 "caracteres": len(crudo or ""),
             })
             return crudo

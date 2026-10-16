@@ -50,6 +50,43 @@ DIR_RESULTADOS = DIR_MODULO / "resultados"
 # Evaluacion de una redaccion
 # --------------------------------------------------------------------------
 
+def _fallo_de_etapa(bloque: dict) -> str | None:
+    """
+    Devuelve el motivo si TODAS las etapas ejecutadas de una redaccion han
+    fallado, o None si alguna salio bien. Sirve para distinguir "el sistema
+    no ha detectado nada" de "la llamada ni siquiera se ha hecho".
+    """
+    if bloque.get("error"):
+        return str(bloque["error"])
+    etapas = bloque.get("etapas") or {}
+    if not etapas:
+        return "no se ha ejecutado ninguna etapa"
+    motivos = [str(e.get("error") or "sin detalle")
+               for e in etapas.values() if not e.get("ok")]
+    if len(motivos) == len(etapas):
+        return motivos[0]
+    return None
+
+
+def _advertencias(bloques: list[dict], args) -> list[str]:
+    """Avisos que encabezan el informe. El lector debe verlos antes que las cifras."""
+    avisos = []
+    if args.dry_run:
+        avisos.append("MODO DRY-RUN: las cifras de este informe son SIMULADAS y "
+                      "no constituyen resultados de evaluacion.")
+    fallos = [_fallo_de_etapa(b) for b in bloques]
+    n = sum(1 for f in fallos if f)
+    if n:
+        primero = next(f for f in fallos if f)
+        pct = 100 * n / max(len(bloques), 1)
+        avisos.append(
+            f"{n} de {len(bloques)} redacciones ({pct:.0f}%) han fallado en todas "
+            f"sus etapas y cuentan como cero detecciones: las metricas globales "
+            f"estan rebajadas en esa proporcion. Motivo de la primera: {primero}"
+        )
+    return avisos
+
+
 def evaluar_redaccion(pl: Pipeline, red, args) -> dict:
     """Recorre el bucle para una redaccion y devuelve su bloque de resultados."""
     from pipeline import CTX
@@ -424,6 +461,12 @@ def main(argv=None) -> int:
                   tasa_deteccion=args.tasa_deteccion,
                   tasa_espuria=args.tasa_espuria)
 
+    # Parada temprana. Si las primeras llamadas fallan todas, lo que falla es
+    # el montaje (credencial, firma, ruta), no la redaccion: seguir solo gasta
+    # tiempo y produce un informe de ceros que parece un resultado. Umbral
+    # deliberadamente bajo: con las etapas reales, fallar las 5 primeras
+    # seguidas no ocurre por azar.
+    CATA = 5
     bloques = []
     for i, red in enumerate(muestra, 1):
         if not args.silencioso:
@@ -437,6 +480,15 @@ def main(argv=None) -> int:
                   file=sys.stderr)
             bloques.append({**red.resumen(), "error": f"{type(exc).__name__}: {exc}",
                             "etapas": {}, "metricas": {}})
+        if i == CATA and len(muestra) > CATA:
+            fallos = [_fallo_de_etapa(b) for b in bloques]
+            if all(fallos):
+                raise SystemExit(
+                    f"\n[eval] ABORTADO tras {CATA} redacciones: han fallado TODAS.\n"
+                    f"       Motivo de la primera: {fallos[0]}\n"
+                    "       No se escribe informe. Un informe de ceros no es un\n"
+                    "       resultado: parece una medicion y no lo es.\n"
+                )
 
     informe = {
         "meta": {
@@ -448,10 +500,7 @@ def main(argv=None) -> int:
                 "plataforma": platform.platform(),
             },
             "pipeline": pl.info(),
-            "advertencias": (
-                ["MODO DRY-RUN: las cifras de este informe son SIMULADAS y no "
-                 "constituyen resultados de evaluacion."] if args.dry_run else []
-            ),
+            "advertencias": _advertencias(bloques, args),
         },
         "corpus": corpus_mod.perfil(muestra),
         "agregado": agregar(bloques),
