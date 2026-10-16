@@ -130,10 +130,21 @@ def emparejar(ediciones_oro: list, detectados: list[dict],
     for i, oro in enumerate(ediciones_oro):
         for j, det in enumerate(loc):
             exacto = (det["ini"] == oro.ini and det["fin"] == oro.fin)
-            if oro.ini == oro.fin:  # insercion: no hay span que solapar
-                dist = abs(det["ini"] - oro.ini)
-                if dist <= tolerancia:
-                    candidatos.append((2 if exacto else 0, -dist, i, j, exacto))
+            if oro.ini == oro.fin:
+                # Insercion: no hay span de oro que solapar, solo un punto.
+                # Se acepta de dos maneras, de mejor a peor:
+                #   contencion -- el punto cae DENTRO del fragmento senalado.
+                #       Es el caso de un sistema que, para expresar una omision,
+                #       cita el fragmento que rodea al hueco ("waiting my" para
+                #       senalar que falta "for"). Es la forma correcta de
+                #       acertar una omision con un contrato basado en citas.
+                #   distancia  -- el punto cae cerca pero fuera del fragmento.
+                if det["ini"] <= oro.ini <= det["fin"]:
+                    candidatos.append((2 if exacto else 1, 1, i, j, exacto))
+                else:
+                    dist = min(abs(det["ini"] - oro.ini), abs(det["fin"] - oro.ini))
+                    if dist <= tolerancia:
+                        candidatos.append((0, -dist, i, j, exacto))
             else:
                 sol = _solapan(oro.ini, oro.fin, det["ini"], det["fin"])
                 if sol > 0:

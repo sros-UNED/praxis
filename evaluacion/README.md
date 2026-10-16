@@ -13,34 +13,61 @@ llama a sus endpoints reales.
 
 ### 1.1 Del código de TeacherAI
 
-El módulo levanta la app de `backend/hello.py` en el propio proceso y usa el **cliente de
-pruebas de Flask** para hacer POST a los endpoints de verdad:
+> Escrito contra la arquitectura **posterior al refactor del 15 de octubre de 2026**:
+> `hello.py` → `app.create_app()` → blueprints de `api/`, lógica en `teaching/tasks.py`
+> y llamada al modelo en `llm/client.py`.
 
-| Etapa del bucle | Endpoint | Prompt de sistema |
-|---|---|---|
-| 3. Corrección | `POST /api/correction` | `backend/prompts/correction.txt` |
-| 4. Generación de ejercicios | `POST /api/exercises` | `backend/prompts/exercises.txt` |
-| 5. Corrección de ejercicios | `POST /api/exercise_correction` | `backend/prompts/exercise_correction.txt` |
-| 6. Evaluación final | `POST /api/evaluation` | `backend/prompts/evaluation.txt` |
+El módulo levanta la app en el propio proceso y usa el **cliente de pruebas de Flask** para
+hacer POST a los endpoints de verdad:
 
-Esto importa: se ejercita **exactamente el mismo camino de código que usa el navegador**,
-incluido el `STRICT_JSON_ORDER` que `hello.py` añade al prompt del usuario y el ensamblado
-de prompts de `services/prompt_service.py`. No hay una reimplementación paralela que pueda
-divergir del sistema real.
+| Etapa del bucle | Endpoint | Tarea | Prompt de sistema |
+|---|---|---|---|
+| 3. Corrección | `POST /api/correction` | `tasks.correct_text` | `prompts/correction.txt` |
+| 4. Generación de ejercicios | `POST /api/exercises` | `tasks.generate_exercises` | `prompts/exercises.txt` |
+| 5. Corrección de ejercicios | `POST /api/exercise_correction` | `tasks.correct_exercises` | `prompts/exercise_correction.txt` |
+| 6. Evaluación final | `POST /api/evaluation` | `tasks.evaluate` | `prompts/evaluation.txt` |
 
-El modelo se selecciona con el mismo enum que el backend
-(`services/model_service.py`): `chat_gpt`, `llama2`, `llama3`, `together`.
+Esto importa: se ejercita **exactamente el mismo camino de código que usa el navegador** —
+autenticación incluida, el ensamblado de prompts de `teaching.tasks.load_prompt`, el modo
+JSON de `llm.client` y su reintento ante un JSON inválido. No hay una reimplementación
+paralela que pueda divergir del sistema real.
 
-### 1.2 Aislamiento
+**Autenticación.** Desde el refactor todas las rutas de IA llevan `@token_required`. El
+módulo da de alta un usuario propio (`arnes-evaluacion@local.invalid`) en su base de datos
+de trabajo, inicia sesión y manda `Authorization: Bearer <token>` en cada petición. Sin eso
+los endpoints devuelven 401.
+
+**Proveedor.** `--modelo` fija `LLM_PROVIDER` antes de importar `config.py`:
+`chat_gpt`/`openai` → openai, `llama3`/`ollama` → ollama, `together` → together. Los tres
+comparten el cliente de `llm/client.py`.
+
+### 1.2 Dónde se mide la validez del JSON
+
+`api/ai_routes._answer` serializa el resultado en el servidor con `json.dumps`, así que **lo
+que sale por HTTP es siempre JSON válido** y medirlo ahí no dice nada del modelo. La pregunta
+real vive dentro de `llm/client.py`, que pide `response_format: {"type": "json_object"}`,
+tolera texto alrededor del objeto y reintenta una vez.
+
+Por eso el módulo envuelve `llm.client.complete_text` —sin alterar su comportamiento— y
+registra, por cada llamada, si la respuesta **cruda** era interpretable a la primera. En el
+informe aparecen dos campos distintos por etapa:
+
+- `estado_json`: lo que salió por HTTP. Siempre `valido`; está por completitud.
+- `estado_json_crudo`: lo que devolvió el modelo. **Esta es la cifra que vale.**
+- `reintento_del_cliente`: si saltó el reintento de `complete_json`.
+
+### 1.3 Aislamiento
 
 - **Base de datos.** Antes de importar el backend se apunta `DATABASE_URL` a
   `evaluacion/.cache/evaluacion.db`, de modo que no se escribe en
-  `backend/instance/teacher_ai.db`.
-- **Credenciales.** Se cargan `.env` del repositorio y de `backend/` de forma explícita
-  (`hello.py` llama a `load_dotenv()` sin ruta, que depende del directorio de trabajo).
-  Lo ya exportado en el entorno tiene prioridad.
+  `backend/instance/teacher_ai.db`. El usuario del arnés se da de alta ahí, no en la real.
+- **Credenciales.** Se cargan `.env` del repositorio y de `backend/` de forma explícita, sin
+  sobrescribir lo ya exportado en el entorno.
 - **Sin escrituras en el repo.** Las únicas rutas donde escribe el módulo son
   `evaluacion/datasets/`, `evaluacion/resultados/` y `evaluacion/.cache/`.
+- **Versión evaluada.** El informe registra `commit_evaluado` y
+  `backend_con_cambios_sin_commitear`. No es un adorno: el backend se refactorizó entre dos
+  tandas y las cifras de versiones distintas no son comparables.
 
 ### 1.3 Los corpus
 
@@ -293,6 +320,37 @@ Proporción de ediciones detectadas para cada uno de los 75 códigos de la taxon
 corpus (`RP`, `S`, `TV`, `MD`, `AGV`...), sin necesidad de mapear las categorías del sistema
 —que solo son tres— a las del corpus. Responde a *qué tipos de error se le escapan al tutor*,
 y es la base de la figura más informativa del artículo.
+
+### 3.2.bis Ámbito declarado: qué errores se le exigen al sistema
+
+`prompts/correction.txt` declara que un error solo puede ser de tres tipos: **gramatical,
+ortográfico o conectores**. La puntuación y las mayúsculas no son ninguno de los tres, así
+que esas ediciones del corpus son errores que al sistema **no se le han encargado**.
+Contarlas como fallo lo penaliza por algo fuera de su alcance declarado.
+
+`mapeo_codigos.json` reparte los 75 códigos del CLC/FCE entre esas tres categorías más
+`fuera_de_ambito`, por una regla derivada de los ejemplos reales del corpus:
+
+| Categoría | Ediciones | % | Códigos |
+|---|---|---|---|
+| gramatical | 38.568 | 72,4% | 60 códigos (`RV`, `RT`, `TV`, `MD`, `R`, `RN`, `FV`, `W`…) |
+| ortográfico | 6.290 | 11,8% | `S`, `SX`, `SA`, `DY`, `IV`, `IN`, `DV`, `IJ`, `IA` |
+| conectores | 737 | 1,4% | `MC`, `RC`, `UC` |
+| **fuera de ámbito** | **7.663** | **14,4%** | `MP`, `RP`, `UP` |
+
+Queda en ámbito el **85,6%** de las ediciones. Los diez códigos cuya clasificación admite
+discusión están listados en `_dudosos` dentro del propio fichero, con el motivo.
+
+`reevaluar.py` aplica ese filtro **sobre un informe ya generado, sin gastar ni una llamada**:
+
+```bash
+python evaluacion/reevaluar.py resultados/<informe>.json --sensibilidad
+```
+
+Imprime la comparación entre el oro completo y el ámbito declarado, y con `--sensibilidad`
+repite el cálculo moviendo cada código dudoso, para mostrar cuánto depende el resultado del
+mapeo. Cambiar la clasificación de un código es editar el JSON y volver a ejecutarlo: una
+tanda real sirve para puntuarla de tantas maneras como haga falta.
 
 ### 3.3 Techo de exhaustividad
 

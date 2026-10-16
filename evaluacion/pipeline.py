@@ -2,24 +2,41 @@
 Adaptador al backend existente. No modifica ni una linea del codigo de TeacherAI:
 lo importa y lo invoca.
 
+Escrito contra la arquitectura posterior al refactor del 15 de octubre de 2026:
+`hello.py` -> `app.create_app()` -> blueprints de `api/`, logica en
+`teaching/tasks.py` y llamada al modelo en `llm/client.py`.
+
 Como se invoca el pipeline
 --------------------------
-Se levanta la aplicacion Flask de `backend/hello.py` en el propio proceso y se
-usa su cliente de pruebas para hacer POST a los endpoints reales
-(/api/correction, /api/exercises, /api/exercise_correction, /api/evaluation).
+Se levanta la aplicacion Flask en el propio proceso y se usa su cliente de
+pruebas para hacer POST a los endpoints reales (/api/correction,
+/api/exercises, /api/exercise_correction, /api/evaluation), con un JWT valido
+en la cabecera, porque desde el refactor todas las rutas de IA llevan
+`@token_required`.
 
-Ventaja sobre llamar a los servicios por separado: se ejercita exactamente el
-mismo camino de codigo que usa el frontend -- incluido el `STRICT_JSON_ORDER`
-que `hello.py` anade al prompt del usuario y el ensamblado de prompts de
-`prompt_service` -- sin arrancar un servidor y sin tocar el navegador.
+Ventaja sobre llamar a las tareas por separado: se ejercita exactamente el
+mismo camino de codigo que usa el frontend -- autenticacion, ensamblado de
+prompts de `teaching.tasks.load_prompt`, modo JSON de `llm.client` y el
+reintento que hace ante un JSON invalido -- sin arrancar un servidor y sin
+tocar el navegador.
+
+Donde se mide la validez del JSON
+---------------------------------
+Desde el refactor, `api/ai_routes._answer` serializa el resultado en el
+servidor (`json.dumps`), asi que lo que sale por HTTP es siempre JSON valido y
+medirlo ahi no dice nada. La pregunta real vive dentro de `llm/client.py`: si
+la respuesta CRUDA del modelo se pudo interpretar a la primera, si hubo que
+recortarla hasta las llaves, y si salto el reintento. Este modulo envuelve
+`llm.client.complete_text` para registrarlo, sin alterar su comportamiento.
 
 Aislamiento
 -----------
 - `DATABASE_URL` se apunta a una base de datos de trabajo dentro del modulo
   antes de importar el backend, para no escribir en `backend/instance/teacher_ai.db`.
-- En modo --dry-run se sustituye SOLO la llamada de red al proveedor del modelo
-  (`models.chat_gpt_api.run`). Todo lo demas -- rutas, prompts, parseo -- se
-  ejecuta de verdad.
+- El usuario del arnes se da de alta en esa base de datos de trabajo, no en la real.
+- En modo --dry-run se sustituye SOLO la llamada al proveedor del modelo
+  (`llm.client.complete_json`). Todo lo demas -- rutas, autenticacion, prompts,
+  parseo -- se ejecuta de verdad.
 """
 
 from __future__ import annotations
@@ -36,10 +53,31 @@ DIR_MODULO = Path(__file__).resolve().parent
 DIR_REPO = DIR_MODULO.parent
 DIR_BACKEND = DIR_REPO / "backend"
 
-# Nombre de modelo -> valor del enum Models del backend (services/model_service.py)
-MODELOS = {"chat_gpt": 1, "llama2": 2, "llama3": 3, "together": 4}
+# Nombre aceptado en --modelo -> valor de LLM_PROVIDER en config.py.
+# Desde el refactor los tres proveedores comparten cliente, asi que elegir
+# modelo es fijar una variable de entorno antes de importar config.
+MODELOS = {
+    "chat_gpt": "openai",
+    "openai": "openai",
+    "llama3": "ollama",
+    "ollama": "ollama",
+    "together": "together",
+}
 
 ETAPAS = ["correccion", "ejercicios", "correccion_ejercicios", "evaluacion"]
+
+# Credenciales del usuario que el arnes da de alta en su base de datos de
+# trabajo para poder autenticarse contra las rutas protegidas.
+USUARIO_ARNES = {
+    "email": "arnes-evaluacion@local.invalid",
+    "password": "evaluacion-local-1234",
+    "username": "Arnes de evaluacion",
+    "role": "student",
+}
+
+# Registro de lo que devuelve el modelo en crudo, rellenado por la envoltura de
+# llm.client.complete_text. Cada entrada: {directo, recuperable, caracteres}.
+REGISTRO_LLM: list[dict] = []
 
 
 @dataclass
@@ -55,13 +93,22 @@ class Respuesta:
     error: str | None = None
     caracteres_entrada: int = 0
     caracteres_salida: int = 0
+    llamadas_al_modelo: int = 0
+    estado_json_crudo: str = "no_instrumentado"
+    reintento: bool = False
 
     def resumen(self) -> dict:
         return {
             "etapa": self.etapa,
             "ok": self.ok,
             "segundos": round(self.segundos, 3),
+            # Lo que sale por HTTP: desde el refactor el servidor reserializa,
+            # asi que esto es siempre 'valido' y no mide nada del modelo.
             "estado_json": self.estado_json,
+            # Lo que devolvio el modelo en crudo, dentro de llm/client.py.
+            "estado_json_crudo": self.estado_json_crudo,
+            "reintento_del_cliente": self.reintento,
+            "llamadas_al_modelo": self.llamadas_al_modelo,
             "error": self.error,
             "caracteres_entrada": self.caracteres_entrada,
             "caracteres_salida": self.caracteres_salida,
@@ -127,22 +174,15 @@ class _ContextoSimulado:
 CTX = _ContextoSimulado()
 
 
-class _RespuestaSimulada:
-    """Imita models.ollama_api.Answer (atributos .answer y .elapse)."""
-
-    def __init__(self, answer: str, elapse: float = 0.0):
-        self.answer = answer
-        self.elapse = elapse
-
-
-def _simular(user_prompt: str, sys_prompt: str) -> _RespuestaSimulada:
+def _simular(system_prompt: str, user_prompt: str) -> dict:
     """
-    Genera una respuesta sintetica coherente con el esquema de cada prompt.
+    Sustituto de `llm.client.complete_json` para el modo --dry-run.
 
+    Devuelve un dict sintetico coherente con el esquema que pide cada prompt.
     Identifica la etapa por el contenido del prompt de sistema, que es el
-    contenido real de backend/prompts/*.txt.
+    contenido real de backend/prompts/*.txt cargado por teaching.tasks.
     """
-    sp = (sys_prompt or "").lower()
+    sp = (system_prompt or "").lower()
     red = CTX.redaccion
 
     if "identify errors on text" in sp or "identify inaccuracies" in sp:
@@ -244,7 +284,7 @@ def _simular(user_prompt: str, sys_prompt: str) -> _RespuestaSimulada:
     else:
         payload = {"SIMULADO": True}
 
-    return _RespuestaSimulada(json.dumps(payload, ensure_ascii=False), 0.0)
+    return payload
 
 
 # --------------------------------------------------------------------------
@@ -292,56 +332,121 @@ class Pipeline:
                 # stat del fichero; no es motivo para abortar.
                 self._env_cargados.append(f"{ruta_env} (no leido: {type(exc).__name__})")
 
-        # backend/hello.py hace `os.environ["OPENAI_API_KEY"] = os.getenv(...)`
-        # al importarse, lo que revienta con TypeError si la variable no existe.
-        # En modo simulado se pone un relleno (no se llama a ningun proveedor);
-        # en modo real se exige la credencial de verdad y se avisa con claridad.
-        clave = os.environ.get("OPENAI_API_KEY")
+        # El proveedor se elige por variable de entorno, que config.py lee al
+        # importarse: por eso hay que fijarla ANTES de importar el backend.
+        proveedor = MODELOS[modelo]
+        os.environ["LLM_PROVIDER"] = proveedor
+
+        # La credencial solo hace falta de verdad en modo real y con proveedor
+        # remoto; el cliente de llm/client.py se crea de forma diferida.
+        clave = os.environ.get("OPENAI_API_KEY") or os.environ.get("LLM_API_KEY")
         if dry_run:
-            if not clave:
-                os.environ["OPENAI_API_KEY"] = "sin-clave-modo-dry-run"
-        elif not clave and modelo == "chat_gpt":
+            os.environ.setdefault("OPENAI_API_KEY", "sin-clave-modo-dry-run")
+        elif not clave and proveedor in ("openai", "together"):
             raise RuntimeError(
-                "No hay OPENAI_API_KEY en el entorno y el modelo elegido la "
+                f"No hay credencial en el entorno y el proveedor '{proveedor}' la "
                 "necesita.\n"
                 "  - Para una prueba sin coste:  python evaluacion.py --dry-run\n"
                 "  - Para una evaluacion real:   export OPENAI_API_KEY=...  "
                 "(o definela en el .env del repositorio)"
             )
-        elif not clave:
-            # Modelos locales o de otro proveedor: hello.py aun exige la variable.
-            os.environ["OPENAI_API_KEY"] = "no-aplica-a-este-modelo"
 
         if str(DIR_BACKEND) not in sys.path:
             sys.path.insert(0, str(DIR_BACKEND))
 
-        import hello  # noqa: E402  (la app Flask real de TeacherAI)
-        from services import analysis_service  # noqa: E402
+        import config  # noqa: E402
+        import hello   # noqa: E402  (ejecuta create_app() y deja la app en hello.app)
 
+        self._config = config
         self._hello = hello
         self._cliente = hello.app.test_client()
-        analysis_service.setModel(MODELOS[modelo])
+        self._token = self._autenticar()
 
+        REGISTRO_LLM.clear()
         if dry_run:
-            import models.chat_gpt_api as api_gpt  # noqa: E402
-            api_gpt.run = _simular
+            # Se sustituye la unica funcion que llama al proveedor. Las tareas de
+            # teaching/tasks.py la importaron por nombre, asi que hay que
+            # sustituirla tambien alli.
+            import llm.client as cliente_llm      # noqa: E402
+            from teaching import tasks            # noqa: E402
+            cliente_llm.complete_json = _simular
+            tasks.complete_json = _simular
             self._nota_modelo = "SIMULADO (--dry-run): no se ha llamado a ningun proveedor"
         else:
-            self._nota_modelo = f"real: {modelo}"
+            self._instrumentar_cliente()
+            self._nota_modelo = (
+                f"real: proveedor={config.LLM_PROVIDER} modelo={config.LLM_MODEL} "
+                f"temperatura={config.LLM_TEMPERATURE}"
+            )
+
+    def _autenticar(self) -> str | None:
+        """
+        Da de alta (si hace falta) e inicia sesion con el usuario del arnes.
+
+        Desde el refactor todas las rutas de IA llevan @token_required, asi que
+        sin token devuelven 401. El alta ocurre en la base de datos de trabajo
+        del modulo, no en la real.
+        """
+        self._cliente.post("/api/auth/register", json=USUARIO_ARNES)  # idempotente
+        resp = self._cliente.post("/api/auth/login", json={
+            "email": USUARIO_ARNES["email"],
+            "password": USUARIO_ARNES["password"],
+        })
+        if resp.status_code != 200:
+            raise RuntimeError(
+                "No se ha podido autenticar contra el backend "
+                f"(HTTP {resp.status_code}: {resp.get_data(as_text=True)[:200]}). "
+                "Las rutas de IA exigen JWT desde el refactor del 15/10/2026."
+            )
+        return (resp.get_json() or {}).get("token")
+
+    def _instrumentar_cliente(self) -> None:
+        """
+        Envuelve llm.client.complete_text para registrar si la respuesta CRUDA
+        del modelo era interpretable a la primera.
+
+        No altera el comportamiento: delega siempre en la funcion original. Hace
+        falta porque api/ai_routes._answer serializa el resultado en el servidor,
+        de modo que por HTTP siempre sale JSON valido y la tasa medida ahi seria
+        siempre 1,0.
+        """
+        import llm.client as cliente_llm  # noqa: E402
+
+        original = cliente_llm.complete_text
+
+        def complete_text_instrumentado(system_prompt, user_prompt, json_mode=False):
+            crudo = original(system_prompt, user_prompt, json_mode=json_mode)
+            _, estado = parsear_json(crudo)
+            REGISTRO_LLM.append({
+                "estado_json_crudo": estado,
+                "json_mode": json_mode,
+                "caracteres": len(crudo or ""),
+            })
+            return crudo
+
+        cliente_llm.complete_text = complete_text_instrumentado
+        self._cliente_original = original
 
     # ---- utilidades internas -------------------------------------------
 
     def _post(self, etapa: str, ruta: str, cuerpo: dict) -> Respuesta:
         entrada = json.dumps(cuerpo, ensure_ascii=False)
+        cabeceras = {"Authorization": f"Bearer {self._token}"} if self._token else {}
+        marca = len(REGISTRO_LLM)
         t0 = time.perf_counter()
         try:
-            resp = self._cliente.post(ruta, json=cuerpo)
+            resp = self._cliente.post(ruta, json=cuerpo, headers=cabeceras)
             seg = time.perf_counter() - t0
             if resp.status_code != 200:
-                return Respuesta(etapa, False, seg, error=f"HTTP {resp.status_code}",
+                return Respuesta(etapa, False, seg,
+                                 error=f"HTTP {resp.status_code}: "
+                                       f"{resp.get_data(as_text=True)[:160]}",
                                  caracteres_entrada=len(entrada))
             crudo = (resp.get_json() or {}).get("answer")
             datos, estado = parsear_json(crudo)
+            # Lo que el modelo devolvio en crudo, antes de que el servidor lo
+            # reserializara. Puede haber mas de una entrada si salto el reintento.
+            del_modelo = REGISTRO_LLM[marca:]
             return Respuesta(
                 etapa=etapa,
                 ok=datos is not None,
@@ -352,6 +457,10 @@ class Pipeline:
                 error=None if datos is not None else "salida no interpretable como JSON",
                 caracteres_entrada=len(entrada),
                 caracteres_salida=len(crudo or ""),
+                llamadas_al_modelo=len(del_modelo),
+                estado_json_crudo=(del_modelo[0]["estado_json_crudo"]
+                                   if del_modelo else "no_instrumentado"),
+                reintento=len(del_modelo) > 1,
             )
         except Exception as exc:  # fallo de red, credencial ausente, etc.
             return Respuesta(etapa, False, time.perf_counter() - t0,
@@ -406,14 +515,43 @@ class Pipeline:
             "nota": self._nota_modelo,
             "base_de_datos": os.environ.get("DATABASE_URL"),
             "ficheros_env": self._env_cargados,
+            "autenticado": bool(self._token),
         }
         try:
-            import models.chat_gpt_api as api_gpt
-            info["modelo_backend"] = getattr(api_gpt, "model", None)
-            fuente = sys.modules["models.chat_gpt_api"].__file__
-            with open(fuente, encoding="utf-8") as fh:
-                m = re.search(r"temperature\s*=\s*([0-9.]+)", fh.read())
-            info["temperatura_backend"] = float(m.group(1)) if m else None
+            cfg = self._config
+            info.update({
+                "proveedor": cfg.LLM_PROVIDER,
+                "modelo_backend": cfg.LLM_MODEL,
+                "temperatura_backend": cfg.LLM_TEMPERATURE,
+                "base_url": cfg.LLM_BASE_URL,
+                "timeout_s": cfg.LLM_TIMEOUT_SECONDS,
+            })
+            # Desde que el backend admite temperatura por tarea, el valor global
+            # ya no dice lo que se ejecuto: la etapa de correccion puede ir a 0
+            # mientras la de ejercicios va a 0,8. El informe debe registrar la
+            # temperatura real de cada etapa, no la de reserva.
+            if hasattr(cfg, "temperature_for"):
+                info["temperatura_por_tarea"] = {
+                    tarea: cfg.temperature_for(tarea)
+                    for tarea in ("correction", "exercises",
+                                  "exercise_correction", "evaluation")
+                }
+                info["temperatura_correccion"] = cfg.temperature_for("correction")
+        except Exception:
+            pass
+        try:
+            import subprocess
+            commit = subprocess.run(
+                ["git", "-C", str(DIR_REPO), "rev-parse", "--short", "HEAD"],
+                capture_output=True, text=True, timeout=5)
+            sucio = subprocess.run(
+                ["git", "-C", str(DIR_REPO), "status", "--porcelain", "backend"],
+                capture_output=True, text=True, timeout=5)
+            # El commit evaluado debe constar en el informe: el backend se
+            # refactorizo entre dos tandas y las cifras no son comparables entre
+            # versiones distintas.
+            info["commit_evaluado"] = commit.stdout.strip() or None
+            info["backend_con_cambios_sin_commitear"] = bool(sucio.stdout.strip())
         except Exception:
             pass
         return info

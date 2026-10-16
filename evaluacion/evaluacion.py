@@ -85,6 +85,13 @@ def evaluar_redaccion(pl: Pipeline, red, args) -> dict:
     detectados = m.localizar_errores(texto, errores_sistema)
     emp = m.emparejar(red.ediciones, detectados, tolerancia=args.tolerancia)
     parejas = emp.pop("parejas")
+    # Se guardan los spans localizados para poder reevaluar sin relanzar: si
+    # cambia el criterio de emparejamiento, las tandas ya hechas se vuelven a
+    # puntuar en frio en lugar de repetirse.
+    emp["detectados"] = [
+        {k: d[k] for k in ("error", "correccion", "tipo_sistema", "ini", "fin", "localizado")}
+        for d in detectados
+    ]
     bloque["metricas"]["deteccion"] = emp
     bloque["metricas"]["nivel_cefr_estimado"] = datos_corr.get("level")
     bloque["metricas"]["conteo_por_tipo_del_sistema"] = conteo_sistema
