@@ -157,6 +157,31 @@ def _solapan(a_ini: int, a_fin: int, b_ini: int, b_fin: int) -> int:
     return max(0, min(a_fin, b_fin) - max(a_ini, b_ini))
 
 
+_SOLO_PUNTUACION = re.compile(r"^[\W_]*$", re.UNICODE)
+
+
+def _es_de_puntuacion(det: dict) -> bool:
+    """
+    Una declaracion es de puntuacion si lo unico que cambia entre el fragmento
+    y su correccion son signos, espacios o mayusculas.
+
+    Ejemplos que lo son:  "" -> ","   |   "How" -> "how"   |   "day" -> "day,"
+    Ejemplos que NO lo son: "mor" -> "more"  |  "of" -> "on"
+    """
+    a = (det.get("error") or "")
+    b = (det.get("correccion") or "")
+    if a == b:
+        return False
+    # Nucleo alfanumerico de cada lado, en minusculas y sin espacios.
+    na = re.sub(r"[\W_]+", "", a).lower()
+    nb = re.sub(r"[\W_]+", "", b).lower()
+    if na == nb:
+        return True
+    # Insercion o borrado puros de signos: un lado vacio y el otro solo signos.
+    return (not na and _SOLO_PUNTUACION.match(b)) or \
+           (not nb and _SOLO_PUNTUACION.match(a))
+
+
 def emparejar(ediciones_oro: list, detectados: list[dict],
               tolerancia: int = 5) -> dict:
     """
@@ -207,12 +232,24 @@ def emparejar(ediciones_oro: list, detectados: list[dict],
 
     tp_lax = len(parejas)
     tp_est = sum(1 for p in parejas if p["exacto"])
-    n_det = len(detectados)
     n_oro = len(ediciones_oro)
+
+    # Las declaraciones de PUNTUACION no cuentan como falsos positivos. Las
+    # ediciones de puntuacion del corpus ya estan fuera del denominador porque
+    # el contrato no tiene casilla donde expresarlas; penalizar al sistema por
+    # declararlas seria contarlas en un lado y no en el otro. Solo se descartan
+    # las que no se emparejaron con nada: si una acerto una edicion de oro en
+    # ambito, es un acierto legitimo y se queda.
+    emparejados = {p["indice_detectado"] for p in parejas}
+    puntuacion = [d for k, d in enumerate(loc)
+                  if k not in emparejados and _es_de_puntuacion(d)]
+    puntuacion += [d for d in no_loc if _es_de_puntuacion(d)]
+    n_det = len(detectados) - len(puntuacion)
 
     return {
         "n_oro": n_oro,
         "n_detectados": n_det,
+        "n_declaraciones_de_puntuacion_descartadas": len(puntuacion),
         "n_localizados": len(loc),
         "n_no_localizados": len(no_loc),
         "motivos_no_localizados": _contar([d["motivo"] for d in no_loc]),
