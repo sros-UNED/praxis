@@ -94,6 +94,16 @@ def localizar_errores(texto: str, errores: list[dict]) -> list[dict]:
             "localizado": False,
             "motivo": None,
         }
+        # Si el backend ya calculo la posicion (teaching.tasks.locate_errors),
+        # se usa esa y no se recalcula: lo que se mide debe ser exactamente lo
+        # que la aplicacion le muestra al alumno, no una reconstruccion.
+        ini_srv, fin_srv = err.get("start"), err.get("end")
+        if isinstance(ini_srv, int) and isinstance(fin_srv, int):
+            registro.update({"ini": ini_srv, "fin": fin_srv, "localizado": True,
+                             "origen_posicion": "backend"})
+            salida.append(registro)
+            continue
+
         if ancla:
             ancla = str(ancla)
             cadena = str(cadena or "")
