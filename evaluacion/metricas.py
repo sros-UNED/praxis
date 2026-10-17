@@ -79,8 +79,14 @@ def localizar_errores(texto: str, errores: list[dict]) -> list[dict]:
         if not isinstance(err, dict):
             continue
         cadena = err.get("error") or err.get("error_found") or ""
+        # Campo de ancla del contrato con posicion. Cuando esta presente, la
+        # busqueda se hace sobre "ancla + error", lo que desambigua un error
+        # repetido (cuatro veces "mor" en el mismo texto) y permite expresar
+        # una omision con `error` nulo: el span degenera al punto del hueco.
+        ancla = err.get("before") or err.get("after") or ""
         registro = {
             "error": cadena,
+            "ancla": ancla or None,
             "correccion": err.get("correction"),
             "tipo_sistema": err.get("type"),
             "ini": None,
@@ -88,6 +94,32 @@ def localizar_errores(texto: str, errores: list[dict]) -> list[dict]:
             "localizado": False,
             "motivo": None,
         }
+        if ancla:
+            ancla = str(ancla)
+            cadena = str(cadena or "")
+            clave = ancla + "\x00" + cadena
+            desde = cursor_por_cadena.get(clave, 0)
+            pos = texto.find(ancla + cadena, desde)
+            if pos == -1:
+                pos = texto.find(ancla + cadena)
+            if pos == -1:
+                # El ancla pudo citarse sin el espacio que la separa del error.
+                pos = texto.find(ancla)
+                if pos == -1:
+                    registro["motivo"] = "el ancla no aparece en el texto original"
+                    salida.append(registro)
+                    continue
+                ini = pos + len(ancla)
+                while ini < len(texto) and texto[ini].isspace():
+                    ini += 1
+                fin = ini + len(cadena)
+            else:
+                ini = pos + len(ancla)
+                fin = ini + len(cadena)
+            cursor_por_cadena[clave] = ini + max(len(cadena), 1)
+            registro.update({"ini": ini, "fin": fin, "localizado": True})
+            salida.append(registro)
+            continue
         if not cadena or not str(cadena).strip():
             registro["motivo"] = "cadena vacia"
             salida.append(registro)
