@@ -32,6 +32,16 @@ _PROVIDER_DEFAULTS = {
         "base_url": "https://api.together.xyz/v1",
         "api_key_env": "TOGETHER_API_KEY",
     },
+    # Servidor vLLM propio. Expone la misma API de chat completions, asi que
+    # basta con apuntar la URL base. El modelo hay que darlo en LLM_MODEL con
+    # el mismo nombre con el que se sirve (el que devuelve GET /v1/models), y
+    # la clave es un relleno: vLLM acepta cualquiera salvo que se arranque con
+    # --api-key.
+    "vllm": {
+        "model": None,
+        "base_url": "http://localhost:8000/v1",
+        "api_key_env": None,
+    },
 }
 
 if LLM_PROVIDER not in _PROVIDER_DEFAULTS:
@@ -41,6 +51,12 @@ if LLM_PROVIDER not in _PROVIDER_DEFAULTS:
 
 _defaults = _PROVIDER_DEFAULTS[LLM_PROVIDER]
 LLM_MODEL = os.getenv("LLM_MODEL", _defaults["model"])
+if not LLM_MODEL:
+    raise ValueError(
+        f"LLM_PROVIDER='{LLM_PROVIDER}' no tiene modelo por defecto: indica "
+        "LLM_MODEL con el nombre exacto con el que lo sirve el servidor "
+        "(el que aparece en GET /v1/models)."
+    )
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", _defaults["base_url"])
 LLM_API_KEY = (
     os.getenv(_defaults["api_key_env"]) if _defaults["api_key_env"] else "ollama"

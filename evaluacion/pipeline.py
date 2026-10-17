@@ -62,6 +62,7 @@ MODELOS = {
     "llama3": "ollama",
     "ollama": "ollama",
     "together": "together",
+    "vllm": "vllm",
 }
 
 ETAPAS = ["correccion", "ejercicios", "correccion_ejercicios", "evaluacion"]
