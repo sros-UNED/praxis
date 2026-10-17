@@ -50,6 +50,17 @@ DIR_RESULTADOS = DIR_MODULO / "resultados"
 # Evaluacion de una redaccion
 # --------------------------------------------------------------------------
 
+# Ambito declarado por prompts/correction.txt: gramatical, ortografico y
+# conectores. Lo que queda fuera (puntuacion y mayusculas) no entra en ninguna
+# metrica, ni a favor ni en contra: el contrato no tiene casilla donde
+# expresarlo y no se puede exigir lo que no se puede decir.
+_MAPEO = json.loads(
+    (Path(__file__).resolve().parent / "mapeo_codigos.json").read_text("utf-8")
+)["mapeo"]
+_CATEGORIAS = {"gramatical", "ortografico", "conectores"}
+EN_AMBITO = lambda e: _MAPEO.get(e.tipo) in _CATEGORIAS
+
+
 def _fallo_de_etapa(bloque: dict) -> str | None:
     """
     Devuelve el motivo si TODAS las etapas ejecutadas de una redaccion han
@@ -120,7 +131,8 @@ def evaluar_redaccion(pl: Pipeline, red, args) -> dict:
     texto_corregido_sistema = datos_corr.get("corrected_text") or ""
 
     detectados = m.localizar_errores(texto, errores_sistema)
-    emp = m.emparejar(red.ediciones, detectados, tolerancia=args.tolerancia)
+    emp = m.emparejar(red.ediciones, detectados, tolerancia=args.tolerancia,
+                      en_ambito=EN_AMBITO)
     parejas = emp.pop("parejas")
     # Se guardan los spans localizados para poder reevaluar sin relanzar: si
     # cambia el criterio de emparejamiento, las tandas ya hechas se vuelven a

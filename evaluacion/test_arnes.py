@@ -115,5 +115,48 @@ class ArnesContraBackend(unittest.TestCase):
                          "se ha escrito un informe pese a fallar todas las llamadas")
 
 
+class AmbitoDeclarado(unittest.TestCase):
+    """
+    Solo se puntuan las tres categorias del contrato. Lo que queda fuera
+    —puntuacion y mayusculas— no entra en ninguna metrica, ni a favor ni en
+    contra: el contrato no tiene casilla donde expresarlo y no se puede exigir
+    lo que no se puede decir. La exclusion tiene que ser simetrica.
+    """
+
+    def test_la_puntuacion_no_entra_por_ninguno_de_los_dos_lados(self):
+        import metricas as m
+        from corpus import Edicion
+        dentro = lambda e: e.tipo in ("S", "MT", "RN")      # UP queda fuera
+
+        oro = [Edicion(8, 11, "more", "S"),       # en ambito, detectada
+               Edicion(26, 27, "", "UP"),         # FUERA, pero la detecta
+               Edicion(45, 45, "for", "MT"),      # en ambito, omision detectada
+               Edicion(12, 18, "persons", "RN")]  # en ambito, NO detectada
+        det = [{"error": "mor", "correccion": "more", "tipo_sistema": "orthographic",
+                "ini": 8, "fin": 11, "localizado": True},
+               {"error": ",", "correccion": "", "tipo_sistema": "grammatical",
+                "ini": 26, "fin": 27, "localizado": True},
+               {"error": "", "correccion": "for", "tipo_sistema": "grammatical",
+                "ini": 45, "fin": 45, "localizado": True},
+               {"error": "use", "correccion": "uses", "tipo_sistema": "grammatical",
+                "ini": 19, "fin": 22, "localizado": True}]
+        r = m.emparejar(oro, det, en_ambito=dentro)
+
+        self.assertEqual(r["n_oro"], 3, "la edicion de puntuacion no debe estar "
+                                        "en el denominador")
+        self.assertEqual(r["n_detectados"], 3, "acertar algo fuera de ambito no "
+                                               "debe penalizar como declaracion de mas")
+        self.assertEqual(r["laxo"]["tp"], 2)
+        self.assertEqual(r["laxo"]["fp"], 1)   # solo el 'use'->'uses' inventado
+        self.assertEqual(r["laxo"]["fn"], 1)   # solo el 'persons' no encontrado
+
+    def test_sin_ambito_se_puntua_todo(self):
+        """Por defecto no se filtra nada: el filtro es explicito."""
+        import metricas as m
+        from corpus import Edicion
+        r = m.emparejar([Edicion(0, 1, "x", "UP")], [])
+        self.assertEqual(r["n_oro"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

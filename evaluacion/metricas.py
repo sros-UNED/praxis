@@ -183,7 +183,7 @@ def _es_de_puntuacion(det: dict) -> bool:
 
 
 def emparejar(ediciones_oro: list, detectados: list[dict],
-              tolerancia: int = 5) -> dict:
+              tolerancia: int = 5, en_ambito=None) -> dict:
     """
     Empareja 1 a 1 los errores detectados con las ediciones de oro.
 
@@ -230,26 +230,37 @@ def emparejar(ediciones_oro: list, detectados: list[dict],
                         "codigo_oro": ediciones_oro[i].tipo,
                         "tipo_sistema": loc[j].get("tipo_sistema")})
 
-    tp_lax = len(parejas)
-    tp_est = sum(1 for p in parejas if p["exacto"])
-    n_oro = len(ediciones_oro)
+    # --- Ambito declarado -------------------------------------------------
+    # Se emparejan TODAS las ediciones para que una deteccion correcta de algo
+    # fuera de ambito no acabe contada como falso positivo, y solo despues se
+    # descuenta lo que no se puntua. Tres exclusiones, todas simetricas:
+    #   1. Las ediciones de oro fuera de ambito no entran en el denominador:
+    #      el contrato no tiene casilla donde expresarlas.
+    #   2. Una deteccion emparejada con una de ellas no es ni acierto ni fallo:
+    #      el sistema encontro un error real, solo que no uno que se puntue.
+    #   3. Una deteccion suelta que solo cambia signos tampoco penaliza, por el
+    #      mismo motivo del punto 1.
+    dentro = (lambda e: True) if en_ambito is None else en_ambito
 
-    # Las declaraciones de PUNTUACION no cuentan como falsos positivos. Las
-    # ediciones de puntuacion del corpus ya estan fuera del denominador porque
-    # el contrato no tiene casilla donde expresarlas; penalizar al sistema por
-    # declararlas seria contarlas en un lado y no en el otro. Solo se descartan
-    # las que no se emparejaron con nada: si una acerto una edicion de oro en
-    # ambito, es un acierto legitimo y se queda.
+    parejas_ambito = [p for p in parejas
+                      if dentro(ediciones_oro[p["indice_oro"]])]
+    fuera_acertadas = len(parejas) - len(parejas_ambito)
+    tp_lax = len(parejas_ambito)
+    tp_est = sum(1 for p in parejas_ambito if p["exacto"])
+    n_oro = sum(1 for e in ediciones_oro if dentro(e))
+
     emparejados = {p["indice_detectado"] for p in parejas}
     puntuacion = [d for k, d in enumerate(loc)
                   if k not in emparejados and _es_de_puntuacion(d)]
     puntuacion += [d for d in no_loc if _es_de_puntuacion(d)]
-    n_det = len(detectados) - len(puntuacion)
+    n_det = len(detectados) - len(puntuacion) - fuera_acertadas
+    parejas = parejas_ambito
 
     return {
         "n_oro": n_oro,
         "n_detectados": n_det,
         "n_declaraciones_de_puntuacion_descartadas": len(puntuacion),
+        "n_aciertos_fuera_de_ambito": fuera_acertadas,
         "n_localizados": len(loc),
         "n_no_localizados": len(no_loc),
         "motivos_no_localizados": _contar([d["motivo"] for d in no_loc]),
@@ -260,7 +271,8 @@ def emparejar(ediciones_oro: list, detectados: list[dict],
             [ediciones_oro[p["indice_oro"]].tipo for p in parejas]
         ),
         "codigos_no_detectados": _contar(
-            [e.tipo for i, e in enumerate(ediciones_oro) if i not in oro_usado]
+            [e.tipo for i, e in enumerate(ediciones_oro)
+             if i not in oro_usado and dentro(e)]
         ),
     }
 
