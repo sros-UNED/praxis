@@ -45,9 +45,74 @@ def introduction() -> dict:
     return _run("introduction", "")
 
 
+def locate_errors(text: str, errors) -> list:
+    """
+    Calcula la posición de cada error dentro del texto del alumno.
+
+    El modelo no devuelve posiciones: devuelve el fragmento erróneo y, desde el
+    contrato con ancla, las palabras que lo preceden (`before`). Contar
+    caracteres se le da mal a un modelo de lenguaje, así que la cuenta la hace
+    aquí el servidor buscando `before + error` una sola vez.
+
+    Añade a cada error `start` y `end` (None si no se ha podido localizar) y
+    normaliza `error: null` a cadena vacía: una omisión es un span de longitud
+    cero situado exactamente en el hueco. El mismo error repetido se distingue
+    porque cada aparición trae su propio `before`.
+    """
+    if not isinstance(errors, list):
+        return []
+    texto = text or ""
+    cursor: dict = {}
+    for err in errors:
+        if not isinstance(err, dict):
+            continue
+        fragmento = err.get("error")
+        err["error"] = "" if fragmento is None else str(fragmento)
+        fragmento = err["error"]
+        ancla = str(err.get("before") or "")
+        err["start"] = err["end"] = None
+
+        if ancla:
+            clave = (ancla, fragmento)
+            desde = cursor.get(clave, 0)
+            pos = texto.find(ancla + fragmento, desde)
+            if pos == -1:
+                pos = texto.find(ancla + fragmento)
+            if pos != -1:
+                ini = pos + len(ancla)
+            else:
+                # El ancla pudo citarse sin el espacio que la separa del error.
+                pos = texto.find(ancla, desde)
+                if pos == -1:
+                    pos = texto.find(ancla)
+                if pos == -1:
+                    continue
+                ini = pos + len(ancla)
+                while ini < len(texto) and texto[ini].isspace():
+                    ini += 1
+            err["start"], err["end"] = ini, ini + len(fragmento)
+            cursor[clave] = ini + max(len(fragmento), 1)
+            continue
+
+        # Sin ancla (respuesta antigua o campo ausente): búsqueda por subcadena.
+        if not fragmento.strip():
+            continue
+        desde = cursor.get(fragmento, 0)
+        pos = texto.find(fragmento, desde)
+        if pos == -1:
+            pos = texto.find(fragmento)
+        if pos == -1:
+            continue
+        err["start"], err["end"] = pos, pos + len(fragmento)
+        cursor[fragmento] = pos + max(len(fragmento), 1)
+    return errors
+
+
 def correct_text(text: str) -> dict:
     """Corrige una redacción. -> {corrected_text, errors, errors_count, level, ...}"""
     result = _run("correction", text)
+    if isinstance(result, dict):
+        result["errors"] = locate_errors(text, result.get("errors"))
     # Métricas objetivas (las muestra el alumno y las usa el análisis de progreso)
     if isinstance(result, dict):
         m = text_metrics(text, result.get("errors"), result.get("errors_count"))

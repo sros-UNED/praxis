@@ -20,9 +20,22 @@ const ErrorList: React.FC<{ errors?: ErrorResponseType[] }> = ({ errors }) => {
                     <List.Item>
                         <div>
                             <Tag color={info.tag}>{info.label}</Tag>
-                            <Text delete type="danger">{e.error}</Text>
-                            {' → '}
-                            <Text strong>{e.correction}</Text>
+                            {/* Si no hay fragmento erróneo es que falta una palabra:
+                                tachar una cadena vacía dejaría una flecha huérfana. */}
+                            {e.error ? (
+                                <>
+                                    <Text delete type="danger">{e.error}</Text>
+                                    {' → '}
+                                    <Text strong>{e.correction}</Text>
+                                </>
+                            ) : e.correction ? (
+                                <>
+                                    <Text type="secondary">falta </Text>
+                                    <Text strong>{e.correction}</Text>
+                                </>
+                            ) : (
+                                <Text type="secondary">sobra texto</Text>
+                            )}
                             {e.description && (
                                 <div style={{ marginTop: 4 }}>
                                     <Text type="secondary">{e.description}</Text>

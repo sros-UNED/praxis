@@ -285,5 +285,49 @@ class TestLlmJsonParsing(unittest.TestCase):
             _extract_json("[1, 2]")
 
 
+class LocateErrorsTests(unittest.TestCase):
+    """
+    El contrato de correccion pide un campo `before` con las palabras previas
+    al error, y la posicion la calcula el servidor: contar caracteres se le da
+    mal a un modelo de lenguaje, copiar tres palabras no.
+    """
+
+    TEXTO = ("I think mor and mor people use it. It depends of the weather. "
+             "I am waiting my friend.")
+
+    def _localizar(self, errores):
+        from teaching.tasks import locate_errors
+        return locate_errors(self.TEXTO, errores)
+
+    def test_el_mismo_error_repetido_se_distingue_por_su_ancla(self):
+        a, b = self._localizar([
+            {"before": "I think", "error": "mor", "correction": "more"},
+            {"before": "mor and", "error": "mor", "correction": "more"},
+        ])
+        self.assertEqual(self.TEXTO[a["start"]:a["end"]], "mor")
+        self.assertEqual(self.TEXTO[b["start"]:b["end"]], "mor")
+        self.assertNotEqual(a["start"], b["start"])
+
+    def test_una_omision_es_un_span_de_longitud_cero_en_el_hueco(self):
+        (e,) = self._localizar(
+            [{"before": "I am waiting", "error": None, "correction": "for"}])
+        self.assertEqual(e["error"], "")           # null normalizado a cadena vacia
+        self.assertEqual(e["start"], e["end"])
+        # El hueco cae en el limite exacto: detras de "waiting" y delante de "my".
+        self.assertTrue(self.TEXTO[:e["start"]].endswith("I am waiting"))
+        self.assertTrue(self.TEXTO[e["start"]:].lstrip().startswith("my friend"))
+
+    def test_sin_ancla_se_busca_por_subcadena(self):
+        """Compatibilidad con respuestas que no traigan el campo nuevo."""
+        (e,) = self._localizar([{"error": "people", "correction": "persons"}])
+        self.assertEqual(self.TEXTO[e["start"]:e["end"]], "people")
+
+    def test_un_ancla_que_no_aparece_deja_la_posicion_vacia(self):
+        """Mejor sin posicion que con una posicion inventada."""
+        (e,) = self._localizar([{"before": "esto no esta", "error": "xyz"}])
+        self.assertIsNone(e["start"])
+        self.assertIsNone(e["end"])
+
+
 if __name__ == "__main__":
     unittest.main()

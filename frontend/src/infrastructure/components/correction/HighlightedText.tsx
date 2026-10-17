@@ -37,6 +37,18 @@ const findMatches = (text: string, errors: ErrorResponseType[]): Match[] => {
 
     let cursor = 0;
     for (const error of errors) {
+        // El backend calcula la posición a partir del campo `before` del modelo.
+        // Cuando viene, es fiable incluso si el mismo fragmento aparece varias
+        // veces en el texto, que es justo donde fallaba la búsqueda por cadena.
+        // start === end señala el hueco de una palabra que falta.
+        if (typeof error.start === 'number' && typeof error.end === 'number') {
+            if (!overlaps(error.start, error.end) || error.start === error.end) {
+                matches.push({ start: error.start, end: error.end, error });
+                cursor = error.end;
+            }
+            continue;
+        }
+
         const needle = (error.error || '').trim().toLowerCase();
         if (!needle) continue;
 
@@ -67,15 +79,39 @@ const HighlightedText: React.FC<HighlightedTextProps> = ({ text, errors = [] }) 
     matches.forEach((m, i) => {
         if (m.start > pos) parts.push(text.slice(pos, m.start));
         const info = getErrorTypeInfo(m.error.type);
+        const falta = m.end === m.start;           // no hay texto erróneo: falta algo
+        const titulo = falta
+            ? <span><b>{info.label}:</b> falta <b>{m.error.correction}</b>
+                {m.error.description && <><br />{m.error.description}</>}</span>
+            : <span><b>{info.label}:</b> {m.error.error} → <b>{m.error.correction}</b>
+                {m.error.description && <><br />{m.error.description}</>}</span>;
+
+        if (falta) {
+            // Una omisión no tiene texto que subrayar: se marca el hueco con un
+            // cursor fino, para que el alumno vea DÓNDE le falta la palabra.
+            parts.push(
+                <Tooltip key={i} title={titulo}>
+                    <span
+                        style={{
+                            color: info.color,
+                            fontWeight: 700,
+                            cursor: 'help',
+                            padding: '0 1px',
+                        }}
+                        aria-label={`falta ${m.error.correction}`}
+                    >
+                        ‸
+                    </span>
+                </Tooltip>
+            );
+            pos = m.end;
+            return;
+        }
+
         parts.push(
             <Tooltip
                 key={i}
-                title={
-                    <span>
-                        <b>{info.label}:</b> {m.error.error} → <b>{m.error.correction}</b>
-                        {m.error.description && <><br />{m.error.description}</>}
-                    </span>
-                }
+                title={titulo}
             >
                 <mark
                     style={{
