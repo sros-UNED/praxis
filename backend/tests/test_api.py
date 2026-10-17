@@ -322,6 +322,28 @@ class LocateErrorsTests(unittest.TestCase):
         (e,) = self._localizar([{"error": "people", "correction": "persons"}])
         self.assertEqual(self.TEXTO[e["start"]:e["end"]], "people")
 
+    def test_un_ancla_que_no_lleva_el_error_detras_no_se_usa(self):
+        """
+        Regresion del 17/10/2026: con el ancla sin verificar, 3 de cada 8
+        posiciones apuntaban a texto que no era el error declarado. Si detras
+        del ancla no esta el fragmento, el ancla no vale y se busca por
+        subcadena: mejor una posicion correcta hallada de otro modo que una
+        posicion inventada a partir de un ancla equivocada.
+        """
+        (e,) = self._localizar(
+            [{"before": "esta ancla es falsa", "error": "people",
+              "correction": "persons"}])
+        self.assertEqual(self.TEXTO[e["start"]:e["end"]], "people")
+
+    def test_el_ancla_elige_la_aparicion_correcta_no_la_primera(self):
+        """El ancla debe recorrer todas sus apariciones hasta hallar el error."""
+        texto = "the cat and the dog and the cat ran"
+        from teaching.tasks import locate_errors
+        (e,) = locate_errors(texto, [{"before": "and the", "error": "cat",
+                                      "correction": "cats"}])
+        self.assertEqual(texto[e["start"]:e["end"]], "cat")
+        self.assertGreater(e["start"], texto.find("cat"))   # no es la primera
+
     def test_un_ancla_que_no_aparece_deja_la_posicion_vacia(self):
         """Mejor sin posicion que con una posicion inventada."""
         (e,) = self._localizar([{"before": "esto no esta", "error": "xyz"}])

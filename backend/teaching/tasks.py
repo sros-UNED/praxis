@@ -45,6 +45,31 @@ def introduction() -> dict:
     return _run("introduction", "")
 
 
+def _tras_el_ancla(texto: str, ancla: str, fragmento: str, desde: int):
+    """
+    Posición del fragmento erróneo inmediatamente detrás del ancla, o None.
+
+    Recorre TODAS las apariciones del ancla, no solo la primera: el mismo texto
+    puede repetirse y solo una de las veces lleva el error detrás. Se admiten
+    espacios entre ambos. Con `fragmento` vacío (una palabra que falta) basta
+    con encontrar el ancla: el hueco está justo a continuación.
+    """
+    pos = texto.find(ancla, desde)
+    while pos != -1:
+        i = pos + len(ancla)
+        j = i
+        while j < len(texto) and texto[j].isspace():
+            j += 1
+        if not fragmento:
+            return i
+        if texto.startswith(fragmento, i):
+            return i
+        if texto.startswith(fragmento, j):
+            return j
+        pos = texto.find(ancla, pos + 1)
+    return None
+
+
 def locate_errors(text: str, errors) -> list:
     """
     Calcula la posición de cada error dentro del texto del alumno.
@@ -73,26 +98,21 @@ def locate_errors(text: str, errors) -> list:
         err["start"] = err["end"] = None
 
         if ancla:
+            # Se exige que el fragmento erroneo aparezca REALMENTE detras del
+            # ancla (separado como mucho por espacios). Si no, el ancla no
+            # sirve para este error — el modelo la cito mal o apunta a otra
+            # aparicion — y se cae a la busqueda por subcadena, que al menos
+            # garantiza que la posicion contiene el texto declarado.
             clave = (ancla, fragmento)
             desde = cursor.get(clave, 0)
-            pos = texto.find(ancla + fragmento, desde)
-            if pos == -1:
-                pos = texto.find(ancla + fragmento)
-            if pos != -1:
-                ini = pos + len(ancla)
-            else:
-                # El ancla pudo citarse sin el espacio que la separa del error.
-                pos = texto.find(ancla, desde)
-                if pos == -1:
-                    pos = texto.find(ancla)
-                if pos == -1:
-                    continue
-                ini = pos + len(ancla)
-                while ini < len(texto) and texto[ini].isspace():
-                    ini += 1
-            err["start"], err["end"] = ini, ini + len(fragmento)
-            cursor[clave] = ini + max(len(fragmento), 1)
-            continue
+            ini = _tras_el_ancla(texto, ancla, fragmento, desde)
+            if ini is None:
+                ini = _tras_el_ancla(texto, ancla, fragmento, 0)
+            if ini is not None:
+                err["start"], err["end"] = ini, ini + len(fragmento)
+                cursor[clave] = ini + max(len(fragmento), 1)
+                continue
+            # El ancla no vale: se sigue por el camino de subcadena de abajo.
 
         # Sin ancla (respuesta antigua o campo ausente): búsqueda por subcadena.
         if not fragmento.strip():

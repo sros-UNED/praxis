@@ -126,7 +126,8 @@ def evaluar_redaccion(pl: Pipeline, red, args) -> dict:
     # cambia el criterio de emparejamiento, las tandas ya hechas se vuelven a
     # puntuar en frio en lugar de repetirse.
     emp["detectados"] = [
-        {k: d[k] for k in ("error", "correccion", "tipo_sistema", "ini", "fin", "localizado")}
+        {k: d.get(k) for k in ("error", "ancla", "correccion", "tipo_sistema",
+                               "ini", "fin", "localizado", "origen_posicion")}
         for d in detectados
     ]
     bloque["metricas"]["deteccion"] = emp
