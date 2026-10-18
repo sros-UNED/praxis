@@ -184,12 +184,13 @@ menos. Así que `--n 20` por defecto son 100 llamadas.
 | `--l1` | todas | Lenguas maternas separadas por coma, p. ej. `es,ca` |
 | `--semilla` | 42 | Semilla de la selección aleatoria; fija la muestra entre ejecuciones |
 | `--orden` | `aleatorio` | `aleatorio` o `corpus` (orden del fichero) |
+| `--ids` | — | Identificadores concretos separados por coma, o un fichero con uno por línea. Manda sobre `--n`, `--l1` y `--orden`: evalúa exactamente esos y en ese orden, avisando de los que no estén en el corpus. Para repetir una tanda sobre las mismas redacciones |
 
 **Ejecución**
 
 | Parámetro | Por defecto | Qué hace |
 |---|---|---|
-| `--modelo` | `chat_gpt` | `chat_gpt`, `llama2`, `llama3`, `together` |
+| `--modelo` | `chat_gpt` | `chat_gpt`, `llama3`, `ollama`, `openai`, `together`, `vllm`. Con `vllm` se apunta a un servidor propio; la URL sale de `LLM_BASE_URL` o del valor por defecto del proveedor en `backend/config.py` |
 | `--etapas` | las cuatro | Subconjunto de `correccion,ejercicios,correccion_ejercicios,evaluacion` |
 | `--repeticiones` | 1 | Veces que se puntúa cada redacción, para medir estabilidad |
 | `--sin-contraste` | off | No evaluar además el texto corregido de oro (ahorra una llamada) |
@@ -392,9 +393,22 @@ cada ejercicio generado se construyen dos:
    permutación de letras si es una sola) — se espera `incorrect`.
 
 Se mide `exactitud` sobre esas sondas, la matriz `tp/fp/tn/fn`, y la coherencia de la **puerta
-del 75%**: si `continue_practice` coincide con `correct_answers < 75`, que es la regla que el
-prompt declara. Un fallo aquí significa que el bucle puede dejar avanzar a un alumno que no ha
-alcanzado el umbral, o retenerlo cuando sí lo ha hecho.
+del 75%**. Por construcción la mitad de las sondas son correctas, así que la puerta debe decir
+siempre 50% y que hay que seguir practicando: cualquier otra cosa es un fallo.
+
+Desde el commit `a8b77c14` la puerta **la calcula el servidor**. Antes el prompt le pedía al
+modelo dos campos calculados, `correct_answers` como porcentaje y `continue_practice` como
+«true si es menos del 75 por ciento», y la respuesta se devolvía tal cual: la decisión de si
+el alumno seguía practicando o pasaba a reescribir dependía de que el modelo contara y
+dividiera bien, sin que nadie lo comprobara. Ahora `teaching.tasks.exercise_gate()` recuenta
+los veredictos `definitive_correction` que el propio modelo ha escrito y recalcula ambos
+campos, añadiendo `correct_count` y `answers_count` para que el recuento sea auditable. El
+reparto es el mismo que en la corrección de la redacción: el modelo juzga —en los ejercicios de
+reescritura hay varias formas correctas de responder y comparar cadenas no sirve— y el servidor
+cuenta. El umbral vive en `config.EXERCISE_PASS_RATIO`.
+
+El prompt sigue pidiendo los dos campos a propósito, y el arnés los compara con el recuento
+propio: así se puede medir cuánto se equivocaba el modelo sin que su error llegue al alumno.
 
 ### 3.6 Calificación final (etapa 6)
 
@@ -489,16 +503,40 @@ Conviene tenerlas presentes al leer los números, y declararlas en el artículo:
 
 ```
 evaluacion/
-  evaluacion.py    programa principal y CLI
-  corpus.py        descarga, carga y perfil de los corpus (solo stdlib)
-  metricas.py      emparejamiento de spans y todas las métricas (solo stdlib)
-  pipeline.py      adaptador a la app Flask del backend
-  README.md        este fichero
-  .gitignore       mantiene datasets, resultados y caché fuera de git
-  datasets/        corpus descargados (no versionados, ver licencia)
-  resultados/      informes JSON
-  .cache/          base de datos de trabajo aislada
+  evaluacion.py        programa principal y CLI
+  corpus.py            descarga, carga y perfil de los corpus (solo stdlib)
+  metricas.py          emparejamiento de spans y todas las métricas (solo stdlib)
+  pipeline.py          adaptador a la app Flask del backend
+  reevaluar.py         vuelve a puntuar un informe ya hecho, sin gastar llamadas
+  test_arnes.py        pruebas de regresión del arnés (no llaman a la red)
+  mapeo_codigos.json   los 75 códigos del corpus repartidos en las 3 categorías
+  README.md            este fichero
+  .gitignore           mantiene datasets, resultados y caché fuera de git
+  datasets/            corpus descargados (no versionados, ver licencia)
+  resultados/          informes JSON
+  .cache/              base de datos de trabajo aislada
+  variantes/           manipulaciones del contrato, una por fichero
 ```
+
+Cada fichero de `variantes/` es una subclase de `Pipeline` que parchea el
+prompt **en memoria durante la medición**: `backend/prompts/correction.txt` no
+se toca, así que la aplicación que usan los alumnos sigue igual mientras se
+mide. Los parches abortan si no encuentran en el prompt exactamente lo que
+esperan, para que una tanda no corra midiendo un contrato que no es el que
+creemos. Las cláusulas van en `.txt` aparte y sus ejemplos son inventados,
+nunca copiados del corpus: si vinieran de las redacciones evaluadas estaríamos
+filtrando la verdad-terreno dentro del prompt.
+
+| Variante | Qué cambia |
+|---|---|
+| `evaluacion_familias.py` | Añade la lista de familias de error de calco del español |
+| `evaluacion_omisiones.py` | Hace expresable la omisión (`error: null`) |
+| `evaluacion_cantidad.py` | Declara cuántos errores cabe esperar |
+| `evaluacion_una_fila.py` | Exige una ficha por error |
+| `evaluacion_ancla.py` | Añade el campo `before` con la posición |
+| `evaluacion_sin_familias.py` | Quita del contrato de producción el bloque de familias |
+| `evaluacion_contrato_v3.py` | `--cambio ejemplo` arregla la demostración; `--cambio contencion` añade el criterio de cuándo no marcar; `--cambio ambos`, las dos |
+| `cata_diez.txt` | Diez redacciones elegidas a propósito, para `--ids` |
 
 ---
 
