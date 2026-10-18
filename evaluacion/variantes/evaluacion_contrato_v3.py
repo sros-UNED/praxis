@@ -11,18 +11,18 @@ Uso
 ---
     # 1. Control: el contrato de produccion sobre la cata de diez
     python evaluacion/evaluacion.py \
-        --ids evaluacion/variantes/cata_sin_familias.txt \
+        --ids evaluacion/variantes/cata_diez.txt \
         --split all --etapas correccion --sin-contraste --guardar-crudo \
         --salida evaluacion/resultados/cata_control.json
 
     # 2. Solo el ejemplo arreglado
     python evaluacion/variantes/evaluacion_contrato_v3.py --cambio ejemplo \
-        --ids evaluacion/variantes/cata_sin_familias.txt \
+        --ids evaluacion/variantes/cata_diez.txt \
         --split all --etapas correccion --sin-contraste --guardar-crudo
 
     # 3. Ejemplo arreglado mas clausula de contencion
     python evaluacion/variantes/evaluacion_contrato_v3.py --cambio ambos \
-        --ids evaluacion/variantes/cata_sin_familias.txt \
+        --ids evaluacion/variantes/cata_diez.txt \
         --split all --etapas correccion --sin-contraste --guardar-crudo
 
 Treinta llamadas en total. La medida primaria no es la precision (con 358

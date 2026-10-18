@@ -43,7 +43,7 @@ Uso
     # La cata dirigida de 10 redacciones (las mismas que ya estan medidas con
     # el contrato de produccion en resultados/evaluacion_20261017_211658.json)
     python evaluacion/variantes/evaluacion_sin_familias.py \
-        --ids evaluacion/variantes/cata_sin_familias.txt \
+        --ids evaluacion/variantes/cata_diez.txt \
         --split all --etapas correccion --sin-contraste
 
     # Y el corpus entero, si la cata lo justifica
