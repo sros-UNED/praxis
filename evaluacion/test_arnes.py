@@ -158,5 +158,66 @@ class AmbitoDeclarado(unittest.TestCase):
         self.assertEqual(r["n_oro"], 1)
 
 
+class ParchesDelContrato(unittest.TestCase):
+    """
+    Las variantes parchean el prompt en memoria. Si un parche falla en silencio
+    la tanda corre midiendo otro contrato y el informe parece legitimo, que es
+    exactamente el fallo que costo 526 llamadas en octubre.
+    """
+
+    def setUp(self):
+        sys.path.insert(0, str(DIR_MODULO / "variantes"))
+        import contrato_v3
+        self.c3 = contrato_v3
+        self.prod = (DIR_REPO / "backend" / "prompts" / "correction.txt").read_text(
+            encoding="utf-8")
+
+    def _demostracion(self, prompt):
+        linea = [l for l in prompt.splitlines() if "example of the output" in l][0]
+        return json.loads(linea[linea.index("{"):linea.rindex("}") + 1])
+
+    def test_la_demostracion_de_produccion_es_incoherente(self):
+        # Documenta el defecto que motiva el cambio: la tercera ficha propone
+        # insertar un articulo que no aparece en corrected_text.
+        d = self._demostracion(self.prod)
+        sueltas = [f for f in d["errors"]
+                   if f["correction"] and f["correction"] not in d["corrected_text"]]
+        self.assertTrue(sueltas, "si esto falla, el ejemplo ya se arreglo en "
+                                 "produccion y esta prueba sobra")
+
+    def test_el_ejemplo_corregido_es_coherente(self):
+        d = self._demostracion(self.c3.arreglar_ejemplo(self.prod))
+        for f in d["errors"]:
+            if f["correction"]:
+                self.assertIn(f["correction"], d["corrected_text"])
+        self.assertTrue(any(f["error"] is None for f in d["errors"]),
+                        "el ejemplo debe seguir ilustrando error: null")
+        self.assertEqual(len(d["errors"]), d["errors_count"]["grammatical"])
+
+    def test_la_contencion_conserva_el_resto_del_contrato(self):
+        p = self.c3.anadir_contencion(self.prod)
+        for marca in ("WHERE THE ERROR IS", "ONE ROW PER ERROR", '"before"'):
+            self.assertIn(marca, p)
+        self.assertLess(p.index("WHEN NOT TO FLAG"),
+                        p.index("Here is an example of the input"))
+
+    def test_los_parches_abortan_si_el_contrato_cambia(self):
+        for fn in (self.c3.arreglar_ejemplo, self.c3.anadir_contencion):
+            with self.assertRaises(SystemExit):
+                fn("un prompt cualquiera sin las marcas esperadas")
+
+    def test_palabra_funcional_mira_lo_que_cambia_no_lo_que_se_cita(self):
+        f = self.c3.toca_palabra_funcional
+        self.assertTrue(f("of", "for"))
+        self.assertTrue(f(None, "and"))
+        self.assertTrue(f("to", ""))
+        # sintagma del contrato antiguo: lo que cambia es una preposicion
+        self.assertTrue(f("listen the music", "listen to the music"))
+        self.assertFalse(f("fun", "funny"))
+        self.assertFalse(f("Cranberies", "Cranberries"))
+        self.assertFalse(f("changed", "replaced"))
+        self.assertFalse(f(None, None))
+
+
 if __name__ == "__main__":
     unittest.main()

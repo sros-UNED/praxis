@@ -1,0 +1,24 @@
+WHEN NOT TO FLAG. Function words carry almost every wrong correction, because
+which one is right depends on the rest of the sentence rather than on a rule you
+can check locally. This applies to prepositions, articles and determiners,
+auxiliary and modal verbs, relative pronouns, conjunctions and personal
+pronouns. Before you flag one of them, make sure the rule is unambiguous. Leave
+it alone when:
+
+  - the student's choice is acceptable in some register or variety of English,
+    even if another one is more idiomatic: "different to" beside "different
+    from", "at the weekend" beside "on the weekend";
+  - a careful native speaker could have written the same sentence;
+  - the replacement would only read better. A more frequent word is not a
+    correction.
+
+Report a MISSING word only when the sentence is ungrammatical without it. If the
+sentence works as written and the extra word would merely improve it, there is
+no error to report.
+
+This restraint does not apply to spelling, to verb and noun morphology, or to
+words the student has clearly confused: flag those whenever you find them.
+
+When you are in doubt about a function word, say nothing. The student reads
+every entry you produce as a mistake they made, so a correction that is wrong
+costs them more than an error you did not report.
