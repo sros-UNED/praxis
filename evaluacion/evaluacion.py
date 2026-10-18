@@ -383,6 +383,10 @@ def construir_parser() -> argparse.ArgumentParser:
     g.add_argument("--semilla", type=int, default=42,
                    help="semilla de la seleccion aleatoria (por defecto 42)")
     g.add_argument("--orden", choices=["aleatorio", "corpus"], default="aleatorio")
+    g.add_argument("--ids", default=None,
+                   help="identificadores concretos de redaccion separados por "
+                        "coma, o la ruta de un fichero con uno por linea. Manda "
+                        "sobre --n, --l1 y --orden: evalua exactamente esas")
 
     g = p.add_argument_group("ejecucion")
     g.add_argument("--modelo", choices=sorted(MODELOS), default="chat_gpt")
@@ -453,11 +457,25 @@ def main(argv=None) -> int:
     else:
         todas = corpus_mod.cargar_wi(args.nivel, args.split)
     l1 = args.l1.split(",") if args.l1 else None
+    ids = None
+    if args.ids:
+        ruta_ids = Path(args.ids)
+        if ruta_ids.exists():
+            # un identificador por linea; se admite comentario detras, separado
+            # por espacios. El identificador no lleva espacios pero si '#'
+            # (TR1129*0102*2000*01#q3), asi que se corta por el primer espacio,
+            # nunca por la almohadilla.
+            ids = [x.strip().split()[0]
+                   for x in ruta_ids.read_text(encoding="utf-8").splitlines()
+                   if x.strip() and not x.lstrip().startswith("#")]
+        else:
+            ids = [x.strip() for x in args.ids.split(",") if x.strip()]
     muestra = corpus_mod.seleccionar(todas, n=args.n, l1=l1,
-                                     semilla=args.semilla, orden=args.orden)
+                                     semilla=args.semilla, orden=args.orden,
+                                     ids=ids)
     if not muestra:
         print("error: la seleccion no ha devuelto ninguna redaccion "
-              "(revisa --l1 y --split)", file=sys.stderr)
+              "(revisa --l1, --split y --ids)", file=sys.stderr)
         return 2
 
     if not args.silencioso:

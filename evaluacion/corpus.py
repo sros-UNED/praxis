@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import random
+import sys
 import tarfile
 import urllib.request
 from dataclasses import dataclass, asdict
@@ -248,13 +249,28 @@ def cargar_wi(nivel: str = "B", split: str = "dev",
 
 def seleccionar(redacciones: list[Redaccion], n: int | None = None,
                 l1: list[str] | None = None, semilla: int = 42,
-                orden: str = "aleatorio") -> list[Redaccion]:
+                orden: str = "aleatorio",
+                ids: list[str] | None = None) -> list[Redaccion]:
     """
     Filtra por lengua materna y devuelve n redacciones.
 
     orden='aleatorio' usa una semilla fija para que la muestra sea reproducible
     entre ejecuciones; orden='corpus' respeta el orden del fichero.
+
+    ids selecciona redacciones concretas por identificador y manda sobre todo
+    lo demas: se devuelven en el orden pedido, sin barajar ni recortar a n, y
+    se avisa por stderr de los identificadores que no existen en el corpus.
+    Sirve para repetir una tanda sobre exactamente las mismas redacciones.
     """
+    if ids:
+        indice = {r.id: r for r in redacciones}
+        pedidos = [x.strip() for x in ids if x.strip()]
+        faltan = [x for x in pedidos if x not in indice]
+        if faltan:
+            print(f"aviso: {len(faltan)} identificadores no estan en el corpus "
+                  f"cargado: {', '.join(faltan[:5])}"
+                  + (" ..." if len(faltan) > 5 else ""), file=sys.stderr)
+        return [indice[x] for x in pedidos if x in indice]
     sel = list(redacciones)
     if l1:
         objetivo = {x.strip().lower() for x in l1}

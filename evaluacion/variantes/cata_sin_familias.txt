@@ -1,0 +1,16 @@
+# Cata dirigida para la variante sin la clausula de familias.
+# Siete redacciones contienen una correccion que la revision a ciegas
+# marco como incorrecta (veredicto C) con el contrato de produccion;
+# tres son controles de dano, para ver si al quitar la clausula se
+# pierde recall donde ahora se acierta mucho.
+#
+TR1129*0102*2000*01#q3    # caso C #2: (nada: falta una palabra) -> and
+TR751*0102*2000*01#q2    # caso C #3: to -> (borrar)
+TR147*0100*2000*01#q5a    # caso C #9: of -> for
+TR318*0100*2000*01#q3    # caso C #18: fun -> funny
+TR818*0102*2000*01#q1    # caso C #30: which -> that
+TR1072*0100*2000*02#q4    # caso C #31: have -> had
+TR202*0100*2000*01#q4    # caso C #34: to -> at
+TE64*0100*2001*01#q3    # control: 112 errores anotados, 64 aciertos, 21 fallos
+TR158*0100*2000*01#q1    # control: 61 errores anotados, 25 aciertos, 12 fallos
+TR159*0102*2000*01#q4    # control: 30 errores anotados, 21 aciertos, 1 fallos
