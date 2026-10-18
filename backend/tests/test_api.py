@@ -166,6 +166,57 @@ class TestAiRoutes(ApiTestCase):
         self.client.post("/api/exercises", headers=self.student, json=payload)
         self.assertEqual(json.loads(self.llm_calls[0]["user"]), payload)
 
+    def _corregir_ejercicios(self, veredictos, declarado, n_respuestas=None):
+        """Manda n respuestas y hace que el modelo declare lo que se le diga."""
+        n = len(veredictos) if n_respuestas is None else n_respuestas
+        respuestas = [{"orginal_statment": f"q{i}", "student_answer": "a",
+                       "correct_answer": "a"} for i in range(n)]
+        self.llm_response = dict(
+            declarado,
+            corrections=[{"definitive_correction": v} for v in veredictos])
+        r = self.client.post("/api/exercise_correction", headers=self.student,
+                             json={"user_prompt": json.dumps(respuestas)})
+        self.assertEqual(r.status_code, 200)
+        return json.loads(r.get_json()["answer"])
+
+    def test_la_puerta_la_cuenta_el_servidor_no_el_modelo(self):
+        """
+        El prompt le pide al modelo el porcentaje y el flag de continuar, y el
+        modelo se equivoca: aqui declara 85% y que no hay que seguir cuando solo
+        ha dado por buenas 5 de 10. Manda el recuento del servidor.
+        """
+        datos = self._corregir_ejercicios(
+            ["correct"] * 5 + ["incorrect"] * 5,
+            {"correct_answers": 85, "continue_practice": False})
+        self.assertEqual(datos["correct_answers"], 50)
+        self.assertTrue(datos["continue_practice"])
+        self.assertEqual((datos["correct_count"], datos["answers_count"]), (5, 10))
+
+    def test_el_umbral_del_75_por_ciento_no_es_estricto(self):
+        justo = self._corregir_ejercicios(["correct"] * 6 + ["incorrect"] * 2,
+                                          {"correct_answers": 0, "continue_practice": True})
+        self.assertEqual(justo["correct_answers"], 75)
+        self.assertFalse(justo["continue_practice"])
+        debajo = self._corregir_ejercicios(["correct"] * 5 + ["incorrect"] * 3, {})
+        self.assertTrue(debajo["continue_practice"])
+
+    def test_las_respuestas_sin_corregir_cuentan_como_falladas(self):
+        """
+        El denominador es lo que el alumno respondio, no lo que el modelo tuvo a
+        bien corregir: si devuelve menos fichas, el porcentaje no puede subir
+        por desaparicion de las que faltan.
+        """
+        datos = self._corregir_ejercicios(["correct"] * 5, {}, n_respuestas=10)
+        self.assertEqual(datos["answers_count"], 10)
+        self.assertEqual(datos["correct_answers"], 50)
+        self.assertTrue(datos["continue_practice"])
+
+    def test_sin_fichas_no_se_da_por_superada_la_practica(self):
+        datos = self._corregir_ejercicios([], {"correct_answers": 100,
+                                               "continue_practice": False})
+        self.assertEqual(datos["correct_answers"], 0)
+        self.assertTrue(datos["continue_practice"])
+
     def test_introduction_with_empty_prompt(self):
         self.llm_response = {"introduction": "Hi", "redaction_request": "Write"}
         r = self.client.post("/api/introduction", headers=self.student, json={"user_prompt": ""})

@@ -215,9 +215,67 @@ def _fix_fill_blanks(result: dict) -> dict:
     return {**result, "tasks": fixed_tasks}
 
 
+def _n_respuestas(exercises) -> int | None:
+    """Cuantas respuestas se mandaron a corregir, o None si no se puede saber."""
+    datos = exercises
+    if isinstance(datos, str):
+        try:
+            datos = json.loads(datos)
+        except json.JSONDecodeError:
+            return None
+    if isinstance(datos, list):
+        return len(datos)
+    if isinstance(datos, dict):
+        for clave in ("exercises", "answers", "items"):
+            if isinstance(datos.get(clave), list):
+                return len(datos[clave])
+    return None
+
+
+def exercise_gate(corrections, n_respuestas: int | None = None) -> dict:
+    """
+    Cuenta los aciertos y decide la puerta a partir de los veredictos que el
+    modelo ha puesto en cada ficha.
+
+    El modelo juzga si una respuesta vale, que es trabajo linguistico y suyo:
+    en los ejercicios de reescritura hay varias formas correctas de responder y
+    comparar cadenas no sirve. Pero contar cuantos veredictos dicen `correct` y
+    dividir entre el total es aritmetica, y pedirsela al modelo es el mismo
+    error que pedirle que contara caracteres para situar un error en el texto.
+    De ahi que `correct_answers` y `continue_practice` se recalculen aqui y
+    sustituyan a lo que haya declarado.
+
+    El denominador es el numero de respuestas ENVIADAS, no el de fichas
+    devueltas: si el modelo deja respuestas sin corregir, esas cuentan como no
+    superadas en lugar de desaparecer del porcentaje.
+    """
+    fichas = corrections if isinstance(corrections, list) else []
+    aciertos = sum(
+        1 for f in fichas
+        if isinstance(f, dict)
+        and str(f.get("definitive_correction", "")).strip().lower().startswith("correct")
+    )
+    total = n_respuestas if isinstance(n_respuestas, int) and n_respuestas > 0 else len(fichas)
+    if not total:
+        # Sin nada que contar no se puede dar por superada la practica.
+        return {"correct_answers": 0, "continue_practice": True,
+                "correct_count": 0, "answers_count": 0}
+    porcentaje = round(100 * aciertos / total)
+    return {
+        "correct_answers": porcentaje,
+        "continue_practice": aciertos < config.EXERCISE_PASS_RATIO * total,
+        "correct_count": aciertos,
+        "answers_count": total,
+    }
+
+
 def correct_exercises(exercises) -> dict:
     """Corrige las respuestas del alumno a los ejercicios. -> {corrections, continue_practice, ...}"""
-    return _run("exercise_correction", exercises)
+    result = _run("exercise_correction", exercises)
+    if isinstance(result, dict):
+        result.update(exercise_gate(result.get("corrections"),
+                                    _n_respuestas(exercises)))
+    return result
 
 
 def evaluate(evaluation_input) -> dict:

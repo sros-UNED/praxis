@@ -94,3 +94,11 @@ LLM_TEMPERATURE_BY_TASK = {
 def temperature_for(task: str) -> float:
     """Temperatura configurada para una tarea, con LLM_TEMPERATURE de reserva."""
     return LLM_TEMPERATURE_BY_TASK.get(task, LLM_TEMPERATURE)
+
+
+# --- Puerta de los ejercicios --------------------------------------------
+# Proporcion de ejercicios acertados a partir de la cual el alumno deja de
+# practicar y pasa a reescribir la redaccion. El prompt se la pide tambien al
+# modelo, pero quien decide es teaching.tasks.correct_exercises con este valor:
+# el modelo juzga cada respuesta, el servidor cuenta.
+EXERCISE_PASS_RATIO = float(os.getenv("EXERCISE_PASS_RATIO", "0.75"))
