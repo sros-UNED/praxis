@@ -3,10 +3,14 @@ Exercise session service for the Teacher AI application.
 Handles saving and retrieving student exercise sessions.
 """
 import json
+import logging
 from datetime import datetime
 from sqlalchemy.orm import Session
-from utils import procedencia
 from models.database import ExerciseSession, SessionExercise, Course, CourseEnrollment
+from services import normalizacion
+from utils import procedencia
+
+logger = logging.getLogger(__name__)
 
 
 def _is_correct_value(value):
@@ -107,6 +111,17 @@ def save_exercise_session(
 
     _upsert_exercises(db, session.id, exercises)
 
+    # La redaccion y sus errores pasan tambien a tablas consultables. El blob
+    # `responses` se sigue guardando: aqui no se borra nada, las dos cosas
+    # conviven para poder comparar mientras dure la transicion.
+    try:
+        normalizacion.normalizar(db, user_id=user_id, session_id=session.id,
+                                 responses=responses, essay_id=session.essay_id,
+                                 attempt=session.attempt)
+    except Exception as e:
+        # Un fallo normalizando no puede costarle al alumno su sesion
+        logger.exception("No se pudo normalizar la sesion %s: %s", session.id, e)
+
     db.commit()
     db.refresh(session)
     return session.to_dict(), None
@@ -130,6 +145,17 @@ def update_session_score(db: Session, session_id: int, user_id: int, score: floa
     if responses is not None:
         session.responses = json.dumps(responses)
     _upsert_exercises(db, session.id, exercises)
+
+    # La redaccion y sus errores pasan tambien a tablas consultables. El blob
+    # `responses` se sigue guardando: aqui no se borra nada, las dos cosas
+    # conviven para poder comparar mientras dure la transicion.
+    try:
+        normalizacion.normalizar(db, user_id=user_id, session_id=session.id,
+                                 responses=responses, essay_id=session.essay_id,
+                                 attempt=session.attempt)
+    except Exception as e:
+        # Un fallo normalizando no puede costarle al alumno su sesion
+        logger.exception("No se pudo normalizar la sesion %s: %s", session.id, e)
 
     db.commit()
     db.refresh(session)

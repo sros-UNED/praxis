@@ -155,6 +155,82 @@ class ExerciseSession(Base):
         }
 
 
+class Essay(Base):
+    """
+    Una redaccion entregada por un alumno, con lo que el sistema dijo de ella.
+
+    Existe porque hasta ahora el texto y el nivel estimado vivian dentro del
+    campo de texto `exercise_sessions.responses`, un JSON que rellenaba el
+    frontend y que el backend no validaba: para contar algo habia que leer todos
+    los blobs y parsearlos, y si el frontend cambiaba una clave los datos
+    antiguos dejaban de ser legibles.
+    """
+    __tablename__ = 'essays'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey('exercise_sessions.id'), nullable=True, index=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
+    essay_id = Column(String(64), nullable=True, index=True)  # agrupa original y reescrituras
+    attempt = Column(Integer, nullable=True)                  # 1 = original, 2+ = reescrituras
+    original_text = Column(Text, nullable=True)
+    corrected_text = Column(Text, nullable=True)
+    writing_prompt = Column(Text, nullable=True)              # consigna que se le dio
+    level = Column(String(8), nullable=True)                  # nivel CEFR estimado
+    word_count = Column(Integer, nullable=True)
+    error_count = Column(Integer, nullable=True)              # errores declarados por el sistema
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    user = relationship("User")
+    session = relationship("ExerciseSession")
+    errors = relationship("DetectedError", back_populates="essay",
+                          cascade="all, delete-orphan")
+
+    def to_dict(self):
+        return {
+            'id': self.id, 'session_id': self.session_id, 'user_id': self.user_id,
+            'essay_id': self.essay_id, 'attempt': self.attempt,
+            'level': self.level, 'word_count': self.word_count,
+            'error_count': self.error_count,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class DetectedError(Base):
+    """
+    Un error concreto que el sistema señalo en una redaccion.
+
+    `error_class` es la clase linguistica deducida por el servidor de la forma de
+    los campos, no pedida al modelo: es lo que permite comparar la mejora por
+    clase de error, que es el contraste que separa el efecto de la herramienta
+    del simple paso del tiempo.
+    """
+    __tablename__ = 'detected_errors'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    essay_id_fk = Column(Integer, ForeignKey('essays.id'), nullable=False, index=True)
+    position = Column(Integer, nullable=True)        # orden dentro de la correccion
+    start = Column(Integer, nullable=True)           # offset de inicio en el texto
+    end = Column(Integer, nullable=True)             # offset de fin
+    fragment = Column(Text, nullable=True)           # lo que escribio el alumno (null si falta)
+    correction = Column(Text, nullable=True)         # lo que deberia poner ('' si sobra)
+    system_type = Column(String(32), nullable=True)  # etiqueta del sistema: grammatical...
+    error_class = Column(String(24), nullable=True, index=True)  # clase deducida
+    description = Column(Text, nullable=True)        # la regla, tal como la explico
+    exercised = Column(Integer, nullable=True)       # 1 si genero ejercicio, 0 si no, null sin saber
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    essay = relationship("Essay", back_populates="errors")
+
+    def to_dict(self):
+        return {
+            'id': self.id, 'position': self.position,
+            'start': self.start, 'end': self.end,
+            'fragment': self.fragment, 'correction': self.correction,
+            'system_type': self.system_type, 'error_class': self.error_class,
+            'exercised': self.exercised,
+        }
+
+
 class SessionExercise(Base):
     """Individual exercise within a session - stores question, answer, and score"""
     __tablename__ = 'session_exercises'
