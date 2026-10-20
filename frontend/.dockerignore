@@ -1,0 +1,17 @@
+# node_modules son 229 MB que se copiarian al contenedor para que el propio
+# Dockerfile los reinstale acto seguido. Sin este fichero el contexto de build
+# son 231 MB en lugar de 2.
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+
+# Copias de seguridad que quedaron dentro de src/ y entrarian en el bundle
+*.bak
+*.bak_*
+*.tmp
+*.orig
+
+.vite/
+coverage/

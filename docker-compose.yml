@@ -1,3 +1,11 @@
+# OBSOLETO. Este fichero apunta a imagenes de Docker Hub publicadas por un
+# tercero (linhdpostdata/tfg_septiembre_2025-main-*), que son las del proyecto
+# original de septiembre de 2025 y NO contienen este codigo.
+#
+# Para desplegar la version actual:  docker compose -f compose_praxis.yml up -d --build
+#
+# Se conserva solo como referencia del despliegue heredado.
+
 version: "3.3"
 
 services:

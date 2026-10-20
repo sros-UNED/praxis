@@ -1,0 +1,21 @@
+# Sin esto, `docker build` copia dentro de la imagen la base de datos de
+# desarrollo y el log, que no deben viajar con el codigo.
+instance/
+*.db
+*.sqlite3
+*.log
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Copias de seguridad que quedaron en el arbol de trabajo
+*.bak
+*.bak_*
+*.tmp
+*.orig

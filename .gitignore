@@ -44,3 +44,15 @@ frontend/tsconfig.tsbuildinfo
 *.esproj.user
 .DS_Store
 Thumbs.db
+
+# Restos del proyecto original de reconocimiento facial: no los usa nada de
+# TeacherAI. Se retiran del control de versiones pero se dejan en disco.
+image_detection/
+ds_model_vggface_detector_opencv_aligned_normalization_base_expand_0.pkl
+resumen.txt
+
+# Copias de seguridad dejadas en el arbol de trabajo
+*.bak
+*.bak_*
+*.tmp
+*.orig
