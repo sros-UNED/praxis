@@ -110,6 +110,24 @@ CODEBOOK = {
         ("v1_text_id / v2_text_id", "Texto original y su primera reescritura."),
         ("e100_v1 / e100_v2 / delta_e100 / rel_change_pct", "Errores por 100 palabras antes y después, diferencia y cambio relativo."),
     ],
+    "dose.csv": [
+        ("(para qué)", "Cuánto ha usado el sistema cada alumno. Es la variable que se cruza con la "
+                       "mejora medida fuera del sistema: comparar solo «antes» y «después» no dice a qué "
+                       "se debe el cambio; mirar si los que más lo usaron mejoraron más tampoco demuestra "
+                       "causa, pero es bastante más que nada."),
+        ("student_code / course_id", "Alumno (seudónimo) y curso."),
+        ("n_texts / n_texts_original / n_rewrites", "Textos trabajados, de ellos originales y reescrituras."),
+        ("n_words_written", "Palabras escritas en total (suma de los textos)."),
+        ("n_questions / n_answered / n_corrected / n_correct", "Preguntas de ejercicios generadas, "
+                                                              "respondidas, corregidas y acertadas."),
+        ("exercise_accuracy_pct", "% de aciertos sobre las corregidas."),
+        ("n_active_days", "Días DISTINTOS con actividad. Diez redacciones en una tarde no son diez días "
+                          "de práctica, y para un efecto de aprendizaje la diferencia importa."),
+        ("span_days", "Días entre el primer y el último uso."),
+        ("first_use_at / last_use_at", "Primera y última redacción."),
+        ("classes_practised", "Clases de error practicadas, separadas por ';'. Solo las que se deducen "
+                              "de la forma del ejercicio (ver answers.target_class)."),
+    ],
 }
 
 
@@ -173,7 +191,7 @@ def _codebook(course, include_texts, counts) -> str:
 
 def course_dataset_zip(data: dict, include_texts: bool = True) -> io.BytesIO:
     course = data["course"]
-    texts, errors, answers, students, rewrites = [], [], [], [], []
+    texts, errors, answers, students, rewrites, dose = [], [], [], [], [], []
     for b in data["students"]:
         texts += b["texts"]
         errors += b["errors"]
@@ -181,6 +199,8 @@ def course_dataset_zip(data: dict, include_texts: bool = True) -> io.BytesIO:
         rewrites += b["rewrites"]
         students.append({"student_code": b["code"], "course_id": course.id,
                          "enrolled_at": b.get("enrolled_at"), **b["progress"]})
+        if b.get("dose"):
+            dose.append({"course_id": course.id, **b["dose"]})
 
     files = {
         "students.csv": (students, ["student_code", "course_id", "enrolled_at", "n_texts_original", "n_rewrites",
@@ -193,6 +213,11 @@ def course_dataset_zip(data: dict, include_texts: bool = True) -> io.BytesIO:
         "answers.csv": (answers, ["text_id", "student_code", "question_order", "exercise_group",
                                   "exercise_type", "target_class", "answered", "is_correct"]),
         "rewrites.csv": (rewrites, ["essay_id", "student_code", "v1_text_id", "v2_text_id"]),
+        "dose.csv": (dose, ["student_code", "course_id", "n_texts", "n_texts_original",
+                            "n_rewrites", "n_words_written", "n_questions", "n_answered",
+                            "n_corrected", "n_correct", "exercise_accuracy_pct",
+                            "n_active_days", "span_days", "first_use_at", "last_use_at",
+                            "classes_practised"]),
     }
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:

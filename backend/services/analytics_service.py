@@ -373,6 +373,58 @@ def explain_verdict(p: dict) -> str:
             f"{p['rel_change_pct']:+.1f} %. Umbral: ±{int(THRESHOLD*100)} %.")
 
 
+def _dose(code: str, texts: list, answers: list) -> dict:
+    """
+    Cuánto ha usado el sistema un alumno.
+
+    Es la variable que en el estudio de aula se cruza con la mejora: sin ella
+    solo se puede comparar «antes» con «después», que es una comparación entre
+    dos momentos y no dice nada de a qué se debe el cambio. Con ella se puede al
+    menos mirar si los que más lo usaron mejoraron más, que sigue sin demostrar
+    causa pero es mucho más que nada.
+
+    Los días activos se cuentan por fecha y no por sesión: diez redacciones en
+    una tarde no son diez días de práctica, y para un efecto de aprendizaje la
+    diferencia importa.
+    """
+    dias = {t["submitted_at"][:10] for t in texts if t.get("submitted_at")}
+    fechas = sorted(t["submitted_at"] for t in texts if t.get("submitted_at"))
+    corregidas = [a for a in answers if a["is_correct"] is not None]
+    return {
+        "student_code": code,
+        "n_texts": len(texts),
+        "n_texts_original": sum(1 for t in texts if not t["is_rewrite"]),
+        "n_rewrites": sum(1 for t in texts if t["is_rewrite"]),
+        "n_words_written": sum(t["word_count"] or 0 for t in texts),
+        "n_questions": len(answers),
+        "n_answered": sum(a["answered"] for a in answers),
+        "n_corrected": len(corregidas),
+        "n_correct": sum(1 for a in corregidas if a["is_correct"] == 1),
+        "exercise_accuracy_pct": (round(sum(1 for a in corregidas if a["is_correct"] == 1)
+                                        / len(corregidas) * 100, 1) if corregidas else None),
+        "n_active_days": len(dias),
+        "first_use_at": fechas[0] if fechas else None,
+        "last_use_at": fechas[-1] if fechas else None,
+        "span_days": (len({fechas[0][:10], fechas[-1][:10]}) and
+                      (_dias_entre(fechas[0], fechas[-1]))) if fechas else None,
+        # Clases de error practicadas, de las que se deducen de la forma del
+        # ejercicio. Es lo que permite ver si se practicó lo que se fallaba.
+        "classes_practised": ";".join(sorted(
+            {a["target_class"] for a in answers if a.get("target_class")})),
+    }
+
+
+def _dias_entre(iso_a: str, iso_b: str):
+    from datetime import date
+
+    try:
+        a = date.fromisoformat(iso_a[:10])
+        b = date.fromisoformat(iso_b[:10])
+    except ValueError:
+        return None
+    return (b - a).days
+
+
 def _student_bundle(db: Session, student: User, sessions: list, course_id_requested=None) -> dict:
     code = pseudonym(student.id)
     texts, errors, answers = [], [], []
@@ -384,7 +436,8 @@ def _student_bundle(db: Session, student: User, sessions: list, course_id_reques
         answers += a
     progress, rewrites = _progress(code, texts)
     return {"student": student, "code": code, "texts": texts, "errors": errors,
-            "answers": answers, "rewrites": rewrites, "progress": progress}
+            "answers": answers, "rewrites": rewrites, "progress": progress,
+            "dose": _dose(code, texts, answers)}
 
 
 # ---------------------------------------------------------------------------
