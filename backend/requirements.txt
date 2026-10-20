@@ -1,10 +1,27 @@
-flask
-flask-cors
-python-dotenv
-openai
-SQLAlchemy
-PyJWT
-bcrypt
-reportlab
-gunicorn
-psycopg2-binary
+# Dependencias directas del backend, con la version exacta con la que funciona.
+#
+# Sin version, `docker compose build` instala lo ultimo que haya ese dia y dos
+# despliegues del mismo commit pueden no ser el mismo programa. Eso es un
+# problema siempre, y mas cuando hay un estudio en marcha: si algo cambia de
+# comportamiento a mitad de curso hay que poder saber si cambio el codigo o
+# cambio una libreria.
+#
+# Las versiones de TODO lo instalado (dependencias de las dependencias
+# incluidas) estan en requirements.lock.txt, que es el registro para reproducir
+# el entorno exacto si algo se rompe.
+#
+# Para subir una version: cambiarla aqui, pasar la suite (python -m unittest
+# discover -s tests desde backend/) y regenerar el lock con pip freeze.
+
+Flask==3.1.3
+flask-cors==6.0.5
+Flask-Limiter==4.1.1
+python-dotenv==1.2.3
+openai==3.16.2
+SQLAlchemy==2.0.54
+alembic==1.20.0
+PyJWT==2.14.0
+bcrypt==5.0.0
+reportlab==5.0.1
+gunicorn==26.2.0
+psycopg2-binary==2.9.13

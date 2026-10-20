@@ -197,3 +197,66 @@ Conviene decirlo, para no rehacerlo:
 Los pasos 1 y 2 son requisito para poner la aplicación delante de alumnos. El 3
 es requisito para que el estudio de eficacia se pueda analizar. El 4 se puede
 hacer con el curso ya empezado.
+
+---
+
+## Estado a 20 de octubre de 2026
+
+Todo lo anterior es el diagnóstico de partida. Lo que sigue es lo que quedó
+hecho, en la rama `praxis`. La suite pasa de 38 pruebas a **104** (95 del
+backend y 9 del arnés de evaluación).
+
+| | Qué se hizo | Dónde |
+|---|---|---|
+| A1 | `compose_praxis.yml` construye desde los Dockerfile del repo, no desde las imágenes de terceros que desplegaban el código de septiembre de 2025 | `compose_praxis.yml` |
+| A2 | `requirements.txt` con versiones exactas de las doce dependencias directas; `requirements.lock.txt` con las 138 del entorno completo | `backend/requirements*.txt` |
+| A3 | Límite diario exacto (sobre `llm_usage`) y horario aproximado, por usuario y no por IP | `backend/services/uso_service.py` |
+| A4 | Alembic, ocho revisiones, y arranque que aborta si la base está por detrás | `backend/migrations/` |
+| A5 | `GET /api/health`, CORS sin comodín, log rotado, `JWT_SECRET_KEY` obligatoria | `backend/api/health_routes.py`, `backend/app.py` |
+| A6 | `git rm --cached` de `image_detection/`, `resumen.txt` y el modelo de VGGFace | `.gitignore` |
+| B1 | Tablas `essays` y `detected_errors`; el informe lee de ellas y declara de dónde sale cada dato | `backend/services/normalizacion.py` |
+| B2 | `skill` y `target_class` por pregunta: qué clase de error practica cada ejercicio | `backend/services/normalizacion.py` |
+| B3 | `provider`, `model`, `prompt_version`, `app_commit` en cada sesión, puestos por el servidor | `backend/utils/procedencia.py` |
+| B4 | La exportación ya traía los CSV seudonimizados; se le añadió `dose.csv` | `backend/services/research_export_service.py` |
+| B5 | Dosis por alumno: días activos por fecha distinta, dosis cero incluida | `backend/services/analytics_service.py` |
+
+### Lo que no se hizo, y por qué
+
+- **Los 1.680 errores de puntuación y mayúsculas** siguen fuera del cómputo del
+  sistema. No es un fallo de implementación sino del contrato de corrección, y
+  queda como control negativo del estudio de aula: el sistema no puede corregir
+  lo que no etiqueta.
+- **Las 8 sesiones antiguas no recuperan sus errores**, porque nunca se
+  guardaron: solo el recuento por tipo. Lo que se arregló es que ahora se vea
+  que falta el dato en vez de contarlo como cero.
+- **La imagen corre como root** y el volumen de `instance/` es suyo. Cambiarlo
+  exige tocar permisos de un volumen que ya tiene datos, y no es lo que más
+  riesgo tiene hoy.
+- **Las formas supletivas** (`is`/`are`, `be`/`was`) se clasifican como palabra
+  equivocada en vez de flexión. Ninguna heurística de superficie las distingue y
+  resolverlo pediría un lematizador.
+
+### Despliegue desde cero, comprobado
+
+Con la base vacía, el arranque del contenedor aplica las ocho migraciones por
+orden y la aplicación responde `200` en `/api/health`. Si la base se queda por
+detrás, la aplicación **no arranca** —y eso es lo que se quiere: servir con un
+esquema viejo significa fallar más tarde, al tocar la columna que falta, con un
+alumno delante.
+
+```
+docker compose -f compose_praxis.yml up --build
+```
+
+El nombre no es el que Docker busca solo, así que la `-f` no es opcional.
+
+Dos fallos aparecieron justamente al probar el despliegue desde cero, y ninguna
+prueba de las que había los habría encontrado:
+
+1. `init_db` envolvía todo en un `except Exception` que registraba el error de
+   esquema desfasado y seguía adelante. La comprobación existía y estaba
+   probada; lo que no estaba probado era que su resultado se respetara.
+2. `Base.metadata.create_all` se ejecutaba en cada arranque y volvía a crear
+   tablas que una migración acababa de quitar, de modo que el esquema dejaba de
+   ser el que decían las migraciones. Ahora solo se ejecuta cuando la base es
+   nueva; en una que ya existe manda Alembic.

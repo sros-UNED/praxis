@@ -63,6 +63,26 @@ Variables relacionadas: `DATABASE_URL` (por defecto SQLite en
 y conviene poner a `false` en producción para que no aparezca un curso que nadie
 ha creado en el panel del profesor.
 
+## Despliegue
+
+```
+docker compose -f compose_praxis.yml up --build
+```
+
+La `-f` no es opcional: el nombre no es el que Docker busca por su cuenta, y se
+llama así para no confundirlo con el `docker-compose.yml` heredado, que despliega
+imágenes de terceros con el código de septiembre de 2025.
+
+El arranque del contenedor aplica las migraciones pendientes y solo después
+levanta gunicorn. Se hace ahí y no dentro de la aplicación porque gunicorn
+arranca cuatro workers y cuatro procesos no deben tocar el esquema a la vez. Si
+una migración falla, el contenedor muere: es preferible a servir sobre un esquema
+a medio migrar.
+
+Las versiones de las dependencias directas están fijadas en
+`backend/requirements.txt`; `backend/requirements.lock.txt` guarda el entorno
+completo para reproducirlo si algo se rompe.
+
 ## Operación
 
 `GET /api/health` comprueba que la base responde y en qué revisión de esquema

@@ -101,5 +101,47 @@ class ControlDeVersionDelEsquema(unittest.TestCase):
         self.assertEqual(self._version(), REVISION_INICIAL)
 
 
+    # --- Arranque de verdad (init_db), no solo la comprobación suelta -------
+    #
+    # Las pruebas de arriba llaman a _verificar_esquema directamente y pasaban,
+    # pero init_db envolvía todo en un `except Exception` que registraba el
+    # error y seguía adelante: el servicio arrancaba igual con el esquema viejo.
+    # Un despliegue desde cero lo saca a la luz; una prueba de la función suelta,
+    # no.
+
+    def test_init_db_aborta_de_verdad_con_el_esquema_viejo(self):
+        db_mod.Base.metadata.create_all(bind=self.engine)
+        with self.engine.begin() as con:
+            con.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+            con.execute(text("INSERT INTO alembic_version VALUES (:v)"), {"v": REVISION_INICIAL})
+        with mock.patch.dict(os.environ, {"SEED_DEMO_COURSE": "false"}):
+            with self.assertRaises(db_mod.EsquemaDesfasado):
+                db_mod.init_db()
+
+    def test_init_db_no_recrea_tablas_en_una_base_que_ya_existe(self):
+        """
+        Con Alembic gobernando el esquema, un create_all en cada arranque vuelve
+        a crear lo que una migración acaba de quitar: el esquema deja de ser el
+        que dicen las migraciones sin que nadie se entere.
+        """
+        db_mod.Base.metadata.create_all(bind=self.engine)
+        with self.engine.begin() as con:
+            con.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+            con.execute(text("INSERT INTO alembic_version VALUES (:v)"), {"v": self.cabeza})
+            con.execute(text("DROP TABLE llm_usage"))
+        with mock.patch.dict(os.environ, {"SEED_DEMO_COURSE": "false"}):
+            db_mod.init_db()
+        self.assertNotIn("llm_usage", inspect(self.engine).get_table_names())
+
+    def test_una_base_nueva_si_se_crea_entera(self):
+        with mock.patch.dict(os.environ, {"SEED_DEMO_COURSE": "false"}):
+            db_mod.init_db()
+        tablas = inspect(self.engine).get_table_names()
+        for esperada in ("users", "essays", "detected_errors", "llm_usage",
+                         "session_exercises", "alembic_version"):
+            self.assertIn(esperada, tablas)
+        self.assertEqual(self._version(), self.cabeza)
+
+
 if __name__ == "__main__":
     unittest.main()

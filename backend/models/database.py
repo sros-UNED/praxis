@@ -383,6 +383,10 @@ def _sellar(revision: str) -> None:
             logger.info("Base nueva sellada en la revisión %s", revision)
 
 
+class EsquemaDesfasado(RuntimeError):
+    """La base está por detrás de las migraciones que el código espera."""
+
+
 def _verificar_esquema(base_recien_creada: bool) -> None:
     """
     Comprueba que la base está a la altura del código, y aborta si no lo está.
@@ -408,7 +412,7 @@ def _verificar_esquema(base_recien_creada: bool) -> None:
             fila = conn.execute(text("SELECT version_num FROM alembic_version")).fetchone()
             actual = fila[0] if fila else None
     if actual != cabeza:
-        raise RuntimeError(
+        raise EsquemaDesfasado(
             f"La base de datos está en la revisión {actual} y el código espera "
             f"{cabeza}. Ejecuta `alembic upgrade head` desde backend/ antes de "
             f"arrancar.")
@@ -425,8 +429,14 @@ def init_db():
         # ¿Es una base nueva? Hay que saberlo ANTES de crear las tablas.
         base_nueva = not inspect(engine).has_table("users")
 
-        # Create all tables (checkfirst=True avoids errors if tables exist)
-        Base.metadata.create_all(bind=engine, checkfirst=True)
+        # Las tablas se crean de golpe SOLO cuando la base es nueva, y entonces
+        # se sella la revisión de cabeza. En una base que ya existe manda
+        # Alembic y create_all no debe tocarla: si se ejecuta en cada arranque
+        # vuelve a crear lo que una migración acaba de quitar, de modo que el
+        # esquema deja de ser el que dicen las migraciones y el `downgrade` de
+        # cualquiera de ellas se queda a medias sin que nadie se entere.
+        if base_nueva:
+            Base.metadata.create_all(bind=engine, checkfirst=True)
         _verificar_esquema(base_nueva)
 
         # Curso de demostración: cómodo en desarrollo, indeseable en el aula,
@@ -463,6 +473,11 @@ def init_db():
         # la migración 71de9754c3ae.
         finally:
             db.close()
+    except EsquemaDesfasado:
+        # Esta SI tumba el arranque, a proposito. Arrancar con un esquema viejo
+        # es peor que no arrancar: la aplicacion parece funcionar y falla al
+        # tocar la columna que falta, normalmente con un alumno delante.
+        raise
     except Exception as e:
         logger.error(f"Error initializing database: {e}")
-        # Don't crash, just log the error
+        # Lo demas (el curso de demostracion, el directorio) no impide servir

@@ -17,5 +17,9 @@ COPY . .
 # 6️⃣ Exponemos el puerto que usará Flask
 EXPOSE 5000
 
-# 7️⃣ Comando para levantar la app con Gunicorn
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "4", "hello:app"]
+# 7️⃣ El arranque aplica las migraciones pendientes y luego cede el paso a
+# gunicorn. La aplicación aborta si el esquema está por detrás, así que sin esto
+# un despliegue con una migración nueva se queda sin arrancar.
+RUN chmod +x /app/docker-entrypoint.sh
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "4", "--access-logfile", "-", "hello:app"]
