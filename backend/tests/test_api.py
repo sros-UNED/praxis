@@ -17,6 +17,10 @@ _tmpdir = tempfile.mkdtemp()
 os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmpdir, 'test.db')}"
 os.environ["JWT_SECRET_KEY"] = "test-secret-key-with-at-least-32-characters!"
 os.environ.setdefault("OPENAI_API_KEY", "test")
+# El limite de uso del modelo se prueba aparte, en test_limites.py. Aqui se
+# desactiva para que estas pruebas no dependan de cuantas llamadas hagan: si no,
+# añadir una prueba mas a las rutas de IA rompe otra que no tiene que ver.
+os.environ.setdefault("LLM_LIMIT_ENABLED", "false")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 try:

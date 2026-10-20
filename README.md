@@ -63,6 +63,33 @@ Variables relacionadas: `DATABASE_URL` (por defecto SQLite en
 y conviene poner a `false` en producción para que no aparezca un curso que nadie
 ha creado en el panel del profesor.
 
+## Límite de uso y gasto del modelo
+
+Cada corrección es una llamada a un modelo de lenguaje y se paga. Sin límite, un
+reintento en bucle o una pestaña olvidada pueden gastar en una tarde lo previsto
+para un trimestre, así que las seis rutas que llaman al modelo están limitadas.
+
+Hay dos límites y no son lo mismo:
+
+- El **diario** (`LLM_LIMIT_PER_DAY`, 60 por defecto) se cuenta sobre la tabla
+  `llm_usage`, que es la misma para todos los procesos, de modo que es exacto.
+  Es el que protege el gasto.
+- El **horario** (`LLM_LIMIT_PER_HOUR`, 30) lo lleva Flask-Limiter y vive en la
+  memoria de cada worker de gunicorn, que arranca cuatro: el límite efectivo es
+  hasta cuatro veces el configurado. Sirve para cortar ráfagas, que es para lo
+  que está. Para que sea exacto hay que apuntar `RATELIMIT_STORAGE_URI` a un
+  Redis compartido.
+
+Los dos se cuentan **por usuario y no por IP**: en un aula los sesenta alumnos
+salen por la misma IP del centro y un límite por IP los dejaría sin servicio a
+los diez minutos. Al pasarse se responde `429`. `LLM_LIMIT_ENABLED=false` lo
+desactiva entero.
+
+La tabla `llm_usage` guarda una fila por llamada con la ruta, el proveedor, el
+modelo, los tokens y lo que tardó —ningún texto del alumno— y es la que permite
+responder a «cuánto cuesta un grupo de 60 en un trimestre» con un dato en vez de
+con una estimación. `services.uso_service.resumen_de_gasto(db)` lo resume.
+
 ## Frontend:
   Instalar nodeenv para el despliegue del frontend:
   ```

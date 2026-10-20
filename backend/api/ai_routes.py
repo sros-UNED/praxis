@@ -14,6 +14,7 @@ from flask import Blueprint, jsonify
 
 from api.common import error, get_json, token_required
 from llm import LLMError
+from services.uso_service import con_limite, limitador, limite_por_hora
 from teaching import tasks
 
 logger = logging.getLogger(__name__)
@@ -51,12 +52,16 @@ def _answer(question: str, run):
 
 @bp.route("/introduction", methods=["POST"])
 @token_required
+@limitador.limit(limite_por_hora)
+@con_limite
 def introduction():
     return _answer(_user_prompt(), tasks.introduction)
 
 
 @bp.route("/correction", methods=["POST"])
 @token_required
+@limitador.limit(limite_por_hora)
+@con_limite
 def correction():
     text = _user_prompt()
     if not text.strip():
@@ -66,6 +71,8 @@ def correction():
 
 @bp.route("/exercises", methods=["POST"])
 @token_required
+@limitador.limit(limite_por_hora)
+@con_limite
 def exercises():
     # El frontend envía los datos dentro de user_prompt como JSON en string.
     # También se aceptan como campos de primer nivel.
@@ -88,6 +95,8 @@ def exercises():
 
 @bp.route("/exercise_correction", methods=["POST"])
 @token_required
+@limitador.limit(limite_por_hora)
+@con_limite
 def exercise_correction():
     user_prompt = _user_prompt()
     return _answer(user_prompt, lambda: tasks.correct_exercises(user_prompt))
@@ -95,6 +104,8 @@ def exercise_correction():
 
 @bp.route("/evaluation", methods=["POST"])
 @token_required
+@limitador.limit(limite_por_hora)
+@con_limite
 def evaluation():
     user_prompt = _user_prompt()
     return _answer(user_prompt, lambda: tasks.evaluate(user_prompt))
@@ -102,6 +113,8 @@ def evaluation():
 
 @bp.route("/summary", methods=["POST"])
 @token_required
+@limitador.limit(limite_por_hora)
+@con_limite
 def summary():
     user_prompt = _user_prompt()
     return _answer(user_prompt, lambda: tasks.summarize(user_prompt))

@@ -6,6 +6,7 @@ basta con un cliente de OpenAI apuntando a la URL de cada proveedor
 (ver config.py). Todas las tareas de teacherai piden JSON, por eso la función
 principal es `complete_json`, que garantiza devolver un dict o lanzar LLMError.
 """
+import contextvars
 import json
 import logging
 import time
@@ -13,6 +14,31 @@ import time
 import config
 
 logger = logging.getLogger(__name__)
+
+# Consumo de las llamadas al modelo hechas durante la peticion en curso. El
+# cliente lo publica aqui y quien quiera lo lee: asi `llm/` sigue sin saber que
+# existe una base de datos, y la capa de rutas puede apuntar el gasto sin que el
+# cliente dependa de los modelos. Es una variable de contexto y no una global
+# porque cada peticion de gunicorn corre en su propio hilo.
+consumo_de_la_peticion: contextvars.ContextVar[list] = contextvars.ContextVar(
+    "consumo_de_la_peticion", default=None)
+
+
+def _apuntar_consumo(response, duracion_s: float, temperatura: float) -> None:
+    """Anota lo que costo una llamada, si alguien ha abierto la cuenta."""
+    cuenta = consumo_de_la_peticion.get()
+    if cuenta is None:
+        return
+    uso = getattr(response, "usage", None)
+    cuenta.append({
+        "provider": config.LLM_PROVIDER,
+        "model": config.LLM_MODEL,
+        "temperature": temperatura,
+        "prompt_tokens": getattr(uso, "prompt_tokens", None),
+        "completion_tokens": getattr(uso, "completion_tokens", None),
+        "total_tokens": getattr(uso, "total_tokens", None),
+        "duration_ms": int(duracion_s * 1000),
+    })
 
 
 class LLMError(Exception):
@@ -88,10 +114,12 @@ def complete_text(system_prompt: str, user_prompt: str, json_mode: bool = False,
         else:
             raise LLMError(f"Error llamando al modelo: {e}") from e
 
+    duracion = time.time() - start
     logger.info(
         "LLM %s/%s t=%.2f respondió en %.1fs",
-        config.LLM_PROVIDER, config.LLM_MODEL, kwargs["temperature"], time.time() - start
+        config.LLM_PROVIDER, config.LLM_MODEL, kwargs["temperature"], duracion
     )
+    _apuntar_consumo(response, duracion, kwargs["temperature"])
     return response.choices[0].message.content or ""
 
 

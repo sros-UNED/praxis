@@ -235,6 +235,49 @@ class DetectedError(Base):
         }
 
 
+class LlmUsage(Base):
+    """
+    Una fila por llamada al modelo: quien la hizo, a que ruta, con que modelo y
+    cuanto costo.
+
+    Sirve para dos cosas distintas. La primera es saber lo que cuesta de verdad
+    un aula -- sin esto, "cuanto gasta un grupo de 60 alumnos en un trimestre"
+    es una estimacion de servilleta. La segunda es aplicar el limite diario de
+    uso: el limite por hora de flask-limiter vive en la memoria de cada worker y
+    por tanto se multiplica por el numero de workers, mientras que contar filas
+    aqui da el mismo numero se mire desde donde se mire.
+
+    No se guarda ningun texto del alumno, solo el recuento.
+    """
+    __tablename__ = 'llm_usage'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=True, index=True)
+    route = Column(String(64), nullable=False, index=True)
+    provider = Column(String(32), nullable=True)
+    model = Column(String(128), nullable=True)
+    temperature = Column(Float, nullable=True)
+    prompt_tokens = Column(Integer, nullable=True)
+    completion_tokens = Column(Integer, nullable=True)
+    total_tokens = Column(Integer, nullable=True)
+    duration_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'user_id': self.user_id,
+            'route': self.route,
+            'provider': self.provider,
+            'model': self.model,
+            'prompt_tokens': self.prompt_tokens,
+            'completion_tokens': self.completion_tokens,
+            'total_tokens': self.total_tokens,
+            'duration_ms': self.duration_ms,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
 class SessionExercise(Base):
     """Individual exercise within a session - stores question, answer, and score"""
     __tablename__ = 'session_exercises'

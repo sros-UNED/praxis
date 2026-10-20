@@ -29,6 +29,14 @@ services:
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?define JWT_SECRET_KEY en .env}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:8081}
       - FLASK_DEBUG=${FLASK_DEBUG:-False}
+      # Limite de uso del modelo. El diario se cuenta sobre la tabla llm_usage y
+      # es exacto; el horario vive en la memoria de cada worker de gunicorn (hay
+      # cuatro), asi que el efectivo es hasta cuatro veces este. Para que tambien
+      # sea exacto hay que apuntar RATELIMIT_STORAGE_URI a un Redis compartido.
+      - LLM_LIMIT_PER_DAY=${LLM_LIMIT_PER_DAY:-60}
+      - LLM_LIMIT_PER_HOUR=${LLM_LIMIT_PER_HOUR:-30}
+      - LLM_LIMIT_ENABLED=${LLM_LIMIT_ENABLED:-true}
+      - RATELIMIT_STORAGE_URI=${RATELIMIT_STORAGE_URI:-memory://}
     volumes:
       # La base de datos vive fuera de la imagen para que sobreviva a un rebuild
       - ./backend/instance:/app/instance
