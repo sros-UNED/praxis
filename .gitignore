@@ -56,3 +56,7 @@ resumen.txt
 *.bak_*
 *.tmp
 *.orig
+
+# Cache de Alembic
+backend/migrations/__pycache__/
+backend/migrations/versions/__pycache__/

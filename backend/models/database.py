@@ -191,28 +191,85 @@ def get_db():
         db.close()
 
 
-# Columnas añadidas después de crear la BD: create_all no las añade a tablas existentes
-_ADDED_COLUMNS = {
-    'exercise_sessions': {
-        'updated_at': 'TIMESTAMP',
-        'essay_id': 'VARCHAR(64)',
-        'attempt': 'INTEGER',
-    },
-}
+# El esquema lo gestiona Alembic desde octubre de 2026 (ver backend/migrations/).
+#
+# Antes de eso, las columnas añadidas después de crear la base se parcheaban aquí
+# a mano, porque `create_all` no toca las tablas que ya existen: era la lista
+# _ADDED_COLUMNS con updated_at, essay_id y attempt de exercise_sessions. Ese
+# mecanismo funcionaba pero no dejaba constancia de en qué versión estaba cada
+# base, no se podía revertir y dependía de que alguien se acordara de añadir
+# cada columna nueva a la lista. Esas tres columnas están ahora en la revisión
+# inicial de Alembic (630749b23dbb).
+#
+# A partir de aquí:
+#   - una base NUEVA (tests, primer arranque) la crea create_all y se sella con
+#     la revisión actual, para que las migraciones futuras arranquen del punto
+#     correcto;
+#   - una base EXISTENTE solo se modifica con `alembic upgrade head`, y si está
+#     por detrás la aplicación se niega a arrancar en vez de servir con un
+#     esquema viejo.
 
 
-def _migrate_columns():
-    """Añade las columnas nuevas que falten (ALTER TABLE ADD COLUMN, no toca los datos)."""
-    insp = inspect(engine)
+def _revision_de_cabeza() -> str | None:
+    """La última revisión de migrations/versions, o None si Alembic no está."""
+    try:
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+    except ImportError:
+        return None
+    ini = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "alembic.ini")
+    if not os.path.exists(ini):
+        return None
+    try:
+        return ScriptDirectory.from_config(Config(ini)).get_current_head()
+    except Exception as e:  # configuración rota: se avisa, no se bloquea el arranque
+        logger.warning("No se pudo leer el historial de migraciones: %s", e)
+        return None
+
+
+def _sellar(revision: str) -> None:
+    """Marca una base recién creada como si ya tuviera aplicadas las migraciones."""
     with engine.begin() as conn:
-        for table, columns in _ADDED_COLUMNS.items():
-            if not insp.has_table(table):
-                continue
-            existing = {c['name'] for c in insp.get_columns(table)}
-            for name, ddl in columns.items():
-                if name not in existing:
-                    conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {name} {ddl}'))
-                    logger.info(f"Added column {table}.{name}")
+        conn.execute(text(
+            "CREATE TABLE IF NOT EXISTS alembic_version "
+            "(version_num VARCHAR(32) NOT NULL, "
+            "CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))"))
+        ya = conn.execute(text("SELECT version_num FROM alembic_version")).fetchone()
+        if not ya:
+            conn.execute(text("INSERT INTO alembic_version (version_num) VALUES (:v)"),
+                         {"v": revision})
+            logger.info("Base nueva sellada en la revisión %s", revision)
+
+
+def _verificar_esquema(base_recien_creada: bool) -> None:
+    """
+    Comprueba que la base está a la altura del código, y aborta si no lo está.
+
+    Arrancar con un esquema viejo es peor que no arrancar: la aplicación parece
+    funcionar y falla al tocar la columna que falta, normalmente con un alumno
+    delante.
+    """
+    cabeza = _revision_de_cabeza()
+    if cabeza is None:
+        return  # sin Alembic disponible no hay nada que comprobar
+    if base_recien_creada:
+        _sellar(cabeza)
+        return
+    with engine.begin() as conn:
+        insp = inspect(engine)
+        if not insp.has_table("alembic_version"):
+            # Base anterior a las migraciones: se sella en la revisión inicial y
+            # `alembic upgrade head` aplicará lo que falte.
+            _sellar("630749b23dbb")
+            actual = "630749b23dbb"
+        else:
+            fila = conn.execute(text("SELECT version_num FROM alembic_version")).fetchone()
+            actual = fila[0] if fila else None
+    if actual != cabeza:
+        raise RuntimeError(
+            f"La base de datos está en la revisión {actual} y el código espera "
+            f"{cabeza}. Ejecuta `alembic upgrade head` desde backend/ antes de "
+            f"arrancar.")
 
 
 def init_db():
@@ -223,10 +280,18 @@ def init_db():
         if not os.path.exists(instance_dir):
             os.makedirs(instance_dir)
         
+        # ¿Es una base nueva? Hay que saberlo ANTES de crear las tablas.
+        base_nueva = not inspect(engine).has_table("users")
+
         # Create all tables (checkfirst=True avoids errors if tables exist)
         Base.metadata.create_all(bind=engine, checkfirst=True)
-        _migrate_columns()
-        
+        _verificar_esquema(base_nueva)
+
+        # Curso de demostración: cómodo en desarrollo, indeseable en el aula,
+        # donde aparecería un curso que nadie ha creado en el panel del profesor.
+        if os.getenv("SEED_DEMO_COURSE", "true").lower() not in ("true", "1", "yes"):
+            return
+
         # Create demo course if it doesn't exist
         db = SessionLocal()
         try:
@@ -249,28 +314,11 @@ def init_db():
             logger.error(f"Error creating demo course: {e}")
             db.rollback()
 
-        # Backfill: alumnos registrados con un curso en users.course pero sin
-        # fila en course_enrollments (bug del registro anterior).
-        try:
-            backfilled = 0
-            students = db.query(User).filter(User.role == 'student', User.course.isnot(None)).all()
-            for student in students:
-                course = db.query(Course).filter(Course.name == student.course).first()
-                if not course:
-                    continue
-                exists = db.query(CourseEnrollment).filter(
-                    CourseEnrollment.course_id == course.id,
-                    CourseEnrollment.student_id == student.id
-                ).first()
-                if not exists:
-                    db.add(CourseEnrollment(course_id=course.id, student_id=student.id))
-                    backfilled += 1
-            if backfilled:
-                db.commit()
-                logger.info(f"Backfilled {backfilled} missing course enrollments")
-        except Exception as e:
-            logger.error(f"Error backfilling enrollments: {e}")
-            db.rollback()
+        # El backfill de matrículas que faltaban por el bug del registro se
+        # ejecutaba aquí en CADA arranque, recorriendo todos los alumnos cada
+        # vez para reparar algo que ya no se rompe: auth_service crea la fila al
+        # registrar. Es una corrección de datos de una sola vez y vive ahora en
+        # la migración 71de9754c3ae.
         finally:
             db.close()
     except Exception as e:

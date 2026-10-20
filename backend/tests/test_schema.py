@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""
+Pruebas del control de versión del esquema.
+
+Por qué existen
+---------------
+Hasta octubre de 2026 las columnas nuevas se añadían con un parche manual en
+`models/database.py`. Si alguien olvidaba añadir una columna a esa lista, la
+aplicación arrancaba igual y fallaba más tarde, al tocar la columna que faltaba,
+normalmente con un alumno delante.
+
+El mecanismo que lo sustituye tiene que cumplir tres cosas, y son las tres que se
+comprueban aquí:
+
+  1. Una base nueva se sella con la revisión actual, para que las migraciones
+     futuras arranquen del punto correcto y no intenten recrear tablas.
+  2. Una base que viene de antes de las migraciones (sin `alembic_version`) se
+     sella en la revisión inicial, no en la cabeza: lo que falte lo aplicará
+     `alembic upgrade head`.
+  3. Una base por detrás de la cabeza ABORTA el arranque. Servir con un esquema
+     viejo es peor que no servir.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-with-at-least-32-characters!")
+
+from sqlalchemy import create_engine, inspect, text  # noqa: E402
+
+import models.database as db_mod  # noqa: E402
+
+REVISION_INICIAL = "630749b23dbb"
+
+
+class ControlDeVersionDelEsquema(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ruta = os.path.join(self.dir.name, "prueba.db")
+        self.engine = create_engine(f"sqlite:///{self.ruta}")
+        parche = mock.patch.object(db_mod, "engine", self.engine)
+        parche.start()
+        self.addCleanup(parche.stop)
+        self.cabeza = db_mod._revision_de_cabeza()
+
+    def _version(self):
+        with self.engine.begin() as con:
+            if not inspect(self.engine).has_table("alembic_version"):
+                return None
+            fila = con.execute(text("SELECT version_num FROM alembic_version")).fetchone()
+            return fila[0] if fila else None
+
+    def test_el_historial_de_migraciones_es_legible(self):
+        """Si esto falla, las otras pruebas no comprueban nada."""
+        self.assertIsNotNone(self.cabeza, "no se encontró la revisión de cabeza")
+
+    def test_una_base_nueva_se_sella_en_la_cabeza(self):
+        db_mod.Base.metadata.create_all(bind=self.engine)
+        db_mod._verificar_esquema(base_recien_creada=True)
+        self.assertEqual(self._version(), self.cabeza)
+
+    def test_una_base_anterior_a_las_migraciones_se_sella_en_la_inicial(self):
+        # Base con tablas pero sin alembic_version, como las de antes
+        db_mod.Base.metadata.create_all(bind=self.engine)
+        with self.assertRaises(RuntimeError) as ctx:
+            db_mod._verificar_esquema(base_recien_creada=False)
+        # Se sella en la inicial y se exige migrar, no se sella en la cabeza
+        self.assertEqual(self._version(), REVISION_INICIAL)
+        self.assertIn("alembic upgrade head", str(ctx.exception))
+
+    def test_una_base_desfasada_aborta_el_arranque(self):
+        db_mod.Base.metadata.create_all(bind=self.engine)
+        with self.engine.begin() as con:
+            con.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+            con.execute(text("INSERT INTO alembic_version VALUES (:v)"), {"v": REVISION_INICIAL})
+        with self.assertRaises(RuntimeError) as ctx:
+            db_mod._verificar_esquema(base_recien_creada=False)
+        self.assertIn(REVISION_INICIAL, str(ctx.exception))
+        self.assertIn(self.cabeza, str(ctx.exception))
+
+    def test_una_base_al_dia_no_protesta(self):
+        db_mod.Base.metadata.create_all(bind=self.engine)
+        with self.engine.begin() as con:
+            con.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+            con.execute(text("INSERT INTO alembic_version VALUES (:v)"), {"v": self.cabeza})
+        db_mod._verificar_esquema(base_recien_creada=False)  # no debe lanzar
+
+    def test_sellar_no_pisa_una_version_existente(self):
+        """Con varios workers de gunicorn, dos procesos pueden sellar a la vez."""
+        db_mod.Base.metadata.create_all(bind=self.engine)
+        db_mod._sellar(REVISION_INICIAL)
+        db_mod._sellar(self.cabeza)
+        self.assertEqual(self._version(), REVISION_INICIAL)
+
+
+if __name__ == "__main__":
+    unittest.main()
