@@ -49,6 +49,19 @@ def _pct(v):
     return "–" if v is None else f"{v:+.1f} %"
 
 
+# De donde sale el recuento de errores de cada texto. Importa que el profesor lo
+# vea en la propia fila: un guion en la columna de errores puede significar que
+# el alumno no tuvo ninguno o que el dato no se pudo leer, y son cosas muy
+# distintas. Antes las dos se pintaban igual, en silencio.
+_NOTA_FUENTE = {
+    "tables": "",                                  # el caso normal: no se anota
+    "errors_list": "",                             # idem, leido del JSON de la sesion
+    "errors_count": "sesión antigua",              # solo el resumen por tipo del modelo
+    "tables_no_errors": "sin lista de errores",    # hay texto pero no se guardaron
+    None: "SIN DATOS de errores",                  # no se pudo leer: el guion no es un cero
+}
+
+
 def _fmt(v, nd=2, suffix=""):
     if v is None or v == "":
         return "–"
@@ -177,8 +190,8 @@ def student_progress_pdf(bundle: dict) -> io.BytesIO:
         notes = []
         if t["short_text"]:
             notes.append(f"<{SHORT_TEXT_WORDS} palabras")
-        if t["metric_source"] == "errors_count":
-            notes.append("sesión antigua")
+        notes.append(_NOTA_FUENTE.get(t["metric_source"], ""))
+        notes = [n for n in notes if n]
         rows.append([
             _fmt(t.get("sequence_index")) if not t["is_rewrite"] else "–",
             _date(t["submitted_at"]), "reescritura" if t["is_rewrite"] else "original",

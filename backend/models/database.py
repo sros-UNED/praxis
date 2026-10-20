@@ -132,6 +132,10 @@ class ExerciseSession(Base):
     user = relationship("User", back_populates="exercise_sessions")
     course = relationship("Course", back_populates="sessions")
     exercises = relationship("SessionExercise", back_populates="session", cascade="all, delete-orphan")
+    # uselist=False: una sesion corrige una redaccion. Es la via por la que el
+    # informe del profesor lee el texto y los errores sin parsear `responses`.
+    essay = relationship("Essay", back_populates="session", uselist=False,
+                         cascade="all, delete-orphan")
     
     def to_dict(self):
         """Convert session to dictionary"""
@@ -181,7 +185,7 @@ class Essay(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = relationship("User")
-    session = relationship("ExerciseSession")
+    session = relationship("ExerciseSession", back_populates="essay")
     errors = relationship("DetectedError", back_populates="essay",
                           cascade="all, delete-orphan")
 

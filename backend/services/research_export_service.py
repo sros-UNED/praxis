@@ -59,7 +59,11 @@ CODEBOOK = {
         ("level / level_num", "Nivel MCER estimado por el modelo y su codificación numérica (A1=1 … C2=6)."),
         ("n_grammatical / n_orthographic / n_connectors", "Errores por tipo."),
         ("e100_grammatical / e100_orthographic / e100_connectors", "Errores por tipo por 100 palabras."),
-        ("metric_source", "'errors_list' = contado sobre la lista de errores; 'errors_count' = resumen por tipo del modelo (sesiones antiguas)."),
+        ("metric_source", "De dónde sale el recuento: 'tables' = de las tablas de errores (desde oct-2026); "
+                          "'errors_list' = contado sobre la lista guardada en la sesión; 'errors_count' = solo el "
+                          "resumen por tipo del modelo (sesiones antiguas); 'tables_no_errors' = hay texto pero no se "
+                          "guardó la lista; vacío = no se pudo leer. Los dos últimos NO son cero errores: son ausencia "
+                          "de dato, y conviene excluirlos de cualquier media en vez de tratarlos como ceros."),
         ("n_questions / n_answered", "Preguntas de ejercicios generadas / respondidas en la sesión."),
         ("n_corrected / n_correct / exercise_accuracy_pct", "Preguntas corregidas / acertadas / % de aciertos."),
         ("rounds_completed", "Rondas de ejercicios completadas (sesiones nuevas)."),
@@ -72,7 +76,12 @@ CODEBOOK = {
     "errors.csv": [
         ("text_id / student_code", "Texto y alumno."),
         ("error_index", "Posición del error en la lista de la corrección."),
-        ("type", "grammatical | orthographic | connectors."),
+        ("type", "La etiqueta que puso el sistema: grammatical | orthographic | connectors."),
+        ("error_class", "Clase lingüística deducida de la forma de la corrección, no declarada por el modelo: "
+                        "falta (hay que añadir una palabra), sobra (hay que quitarla), ortografia (cómo se escribe), "
+                        "flexion (la misma palabra en otra forma: go/goes), orden (las mismas palabras en otro orden), "
+                        "equivocada (otra palabra distinta). Vacío en las sesiones anteriores a oct-2026. Es la columna "
+                        "con la que se puede mirar si el alumno mejora en una clase concreta y no solo en el total."),
         ("error / correction / explanation", "Fragmento erróneo, corrección y explicación (texto libre)."),
         ("(nota)", "Solo existe para sesiones nuevas (data_version = 2)."),
     ],
@@ -169,7 +178,7 @@ def course_dataset_zip(data: dict, include_texts: bool = True) -> io.BytesIO:
         "texts.csv": (texts, ["text_id", "student_code", "essay_id", "version", "is_rewrite", "sequence_index",
                               "course_id", "course_assignment", "submitted_at", "saved_at", "last_activity_at",
                               "word_count", "short_text", "error_count", "e100", "text_score_0_10"]),
-        "errors.csv": (errors, ["text_id", "student_code", "error_index", "type"]),
+        "errors.csv": (errors, ["text_id", "student_code", "error_index", "type", "error_class"]),
         "answers.csv": (answers, ["text_id", "student_code", "question_order", "exercise_group",
                                   "exercise_type", "answered", "is_correct"]),
         "rewrites.csv": (rewrites, ["essay_id", "student_code", "v1_text_id", "v2_text_id"]),

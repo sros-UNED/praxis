@@ -63,7 +63,9 @@ METHODOLOGY = [
      f"estrictamente comparables. Textos de menos de {SHORT_TEXT_WORDS} palabras dan tasas poco fiables "
      "(se marcan). Las sesiones se guardan al terminar la 1.ª ronda de ejercicios: los textos "
      "abandonados antes no constan. En sesiones anteriores a oct-2026 el recuento de errores procede "
-     "del resumen por tipo del modelo (no de la lista de errores) y no se distinguen las reescrituras."),
+     "del resumen por tipo del modelo (no de la lista de errores) y no se distinguen las reescrituras. "
+     "Cuando de un texto no consta el recuento de errores, su fila lo dice: no se cuenta como cero ni "
+     "entra en las medias, porque «no se sabe» y «no tuvo errores» son cosas distintas."),
 ]
 
 
@@ -107,14 +109,64 @@ def _group_index(order_index: int, stride: int) -> int:
 # ---------------------------------------------------------------------------
 # Construcción de filas
 
+def _de_las_tablas(session: ExerciseSession):
+    """
+    Lee la redacción y sus errores de `essays` / `detected_errors`.
+
+    Devuelve None cuando esa sesión todavía no está normalizada, para que quien
+    llama caiga al blob. La lista de errores vuelve en el mismo formato de dict
+    que usaba el blob, mas la clase lingüística, que el blob no tenía.
+
+    Nótese la diferencia entre `errores = []` y `errores = None`: la primera dice
+    que se leyó la lista y estaba vacía, la segunda que no hay lista que leer.
+    Mantener esa distinción es el motivo de todo este paso.
+    """
+    e = session.essay
+    if e is None or not (e.original_text or "").strip():
+        return None
+    errores = None
+    if e.error_count is not None:
+        errores = [{
+            "type": x.system_type,
+            "error": x.fragment,
+            "correction": x.correction,
+            "description": x.description,
+            "error_class": x.error_class,
+            "start": x.start,
+            "end": x.end,
+        } for x in sorted(e.errors, key=lambda x: x.position or 0)]
+    return {
+        "original": e.original_text,
+        "corrected": e.corrected_text,
+        "level": e.level,
+        "writing_prompt": e.writing_prompt,
+        "errors": errores,
+    }
+
+
 def _session_rows(session: ExerciseSession, code: str, course_id_requested):
     """Devuelve (text_row | None, error_rows, answer_rows) de una sesión."""
     r = _responses(session.responses)
     correction = r.get("correction") if isinstance(r.get("correction"), dict) else {}
     practice = r.get("practice") if isinstance(r.get("practice"), dict) else None
-    original = r.get("original_text") or correction.get("original_text") or ""
-    errors = correction.get("errors") if isinstance(correction.get("errors"), list) else None
-    errors_count = r.get("errors_count") or correction.get("errors_count")
+
+    # El estado del bucle (ejercicios, rondas, fase) sigue en el blob: es estado
+    # de la sesion, no de la redaccion, y no se ha normalizado. Lo que SI se lee
+    # de las tablas cuando estan es el texto y los errores, que es lo que se
+    # recalculaba parseando JSON en cada consulta.
+    tablas = _de_las_tablas(session)
+    if tablas is not None:
+        original = tablas["original"]
+        errors = tablas["errors"]
+        # Si las tablas no traen la lista todavia se intenta el recuento por tipo
+        # que dio el modelo, antes de dar el dato por perdido. Tirarlo seria
+        # cambiar un dato aproximado por ninguno.
+        errors_count = None if errors is not None else (
+            r.get("errors_count") or correction.get("errors_count"))
+    else:
+        original = r.get("original_text") or correction.get("original_text") or ""
+        errors = correction.get("errors") if isinstance(correction.get("errors"), list) else None
+        errors_count = r.get("errors_count") or correction.get("errors_count")
     data_version = 2 if (practice is not None or r.get("version") == 2 or correction) else 1
     version = session.attempt or r.get("attempt") or 1
 
@@ -156,7 +208,17 @@ def _session_rows(session: ExerciseSession, code: str, course_id_requested):
 
     m = text_metrics(original, errors, errors_count)
     by_type = m["errors_by_type"] or {}
-    level = r.get("level") or correction.get("level")
+    if tablas is not None:
+        level = tablas["level"]
+        if m["metric_source"] == "errors_count":
+            fuente = "errors_count"      # texto de las tablas, recuento del modelo
+        elif m["metric_source"]:
+            fuente = "tables"
+        else:
+            fuente = "tables_no_errors"  # ni lista ni recuento: no se sabe
+    else:
+        level = r.get("level") or correction.get("level")
+        fuente = m["metric_source"]
     words = m["word_count"] or 0
     text_row = {
         "text_id": session.id,
@@ -179,7 +241,7 @@ def _session_rows(session: ExerciseSession, code: str, course_id_requested):
         **{f"n_{t}": by_type.get(t) for t in ERROR_TYPES},
         **{f"e100_{t}": (round(by_type.get(t, 0) / words * 100, 2) if (words and m["errors_by_type"]) else None)
            for t in ERROR_TYPES},
-        "metric_source": m["metric_source"],
+        "metric_source": fuente,
         "n_questions": len(answers),
         "n_answered": sum(a["answered"] for a in answers),
         "n_corrected": len(corrected),
@@ -191,9 +253,10 @@ def _session_rows(session: ExerciseSession, code: str, course_id_requested):
         "final_phase": phase,
         "completed": int(bool(completed)),
         "data_version": data_version,
-        "writing_prompt": r.get("writing_prompt"),
+        "writing_prompt": (tablas["writing_prompt"] if tablas else None) or r.get("writing_prompt"),
         "original_text": original,
-        "corrected_text": r.get("corrected_text") or correction.get("corrected_text"),
+        "corrected_text": (tablas["corrected"] if tablas else None)
+                          or r.get("corrected_text") or correction.get("corrected_text"),
     }
     error_rows = []
     for i, e in enumerate(errors or []):
@@ -203,6 +266,10 @@ def _session_rows(session: ExerciseSession, code: str, course_id_requested):
                 "student_code": code,
                 "error_index": i,
                 "type": str(e.get("type") or "").lower(),
+                # Clase linguistica: falta, sobra, ortografia, flexion, orden,
+                # equivocada. Es la columna con la que se puede mirar si el
+                # alumno mejora en una clase concreta y no solo en el total.
+                "error_class": e.get("error_class"),
                 "error": e.get("error"),
                 "correction": e.get("correction"),
                 "explanation": e.get("description") or e.get("explanation"),

@@ -154,5 +154,104 @@ class NormalizarUnaSesion(unittest.TestCase):
         self.assertIn("No se pudo normalizar", "\n".join(reg.output))
 
 
+class InformeDelProfesor(unittest.TestCase):
+    """
+    El informe tiene que leer de las tablas y, sobre todo, tiene que decir
+    cuándo no sabe algo en vez de pintar un guion mudo.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        md.Base.metadata.create_all(bind=md.engine)
+
+    def setUp(self):
+        from services import analytics_service
+        self.an = analytics_service
+        self.db = md.SessionLocal()
+        self.addCleanup(self.db.close)
+        prof = md.User(email=f"p{id(self)}@t.es", password_hash="x", name="P", role="teacher")
+        alu = md.User(email=f"a{id(self)}@t.es", password_hash="x", name="A", role="student")
+        self.db.add_all([prof, alu])
+        self.db.commit()
+        curso = md.Course(name="C", teacher_id=prof.id)
+        self.db.add(curso)
+        self.db.commit()
+        self.db.add(md.CourseEnrollment(course_id=curso.id, student_id=alu.id))
+        self.db.commit()
+        self.prof, self.alu, self.curso = prof, alu, curso
+
+    def _sesion(self, texto, errores, essay_id="E", **extra):
+        r = {"original_text": texto, "level": "B1"}
+        if errores is not None:
+            r["correction"] = {"errors": errores}
+        r.update(extra)
+        s, err = exercise_service.save_exercise_session(
+            self.db, user_id=self.alu.id, topic="t", score=5.0, responses=r,
+            course_id=self.curso.id, essay_id=essay_id, attempt=1)
+        self.assertIsNone(err)
+        return s
+
+    def _textos(self):
+        datos, err = self.an.course_analytics(self.db, self.curso.id, self.prof.id)
+        self.assertIsNone(err)
+        return {t["essay_id"]: t for t in datos["students"][0]["texts"]}, \
+               datos["students"][0]["errors"]
+
+    def test_el_recuento_sale_de_las_tablas(self):
+        self._sesion("I goed to the school and I am agree with you now",
+                     [{"error": "goed", "correction": "went", "type": "grammatical"},
+                      {"error": "the", "correction": "", "type": "grammatical"}], "E1")
+        textos, errores = self._textos()
+        self.assertEqual(textos["E1"]["metric_source"], "tables")
+        self.assertEqual(textos["E1"]["error_count"], 2)
+        self.assertEqual(sorted(e["error_class"] for e in errores), ["equivocada", "sobra"])
+
+    def test_sin_datos_de_errores_se_dice_y_no_se_cuenta_como_cero(self):
+        self._sesion("A text whose correction was never recorded at all", None, "E2")
+        textos, _ = self._textos()
+        self.assertEqual(textos["E2"]["metric_source"], "tables_no_errors")
+        self.assertIsNone(textos["E2"]["error_count"])
+        self.assertIsNone(textos["E2"]["e100"])
+
+    def test_cero_errores_si_es_un_cero(self):
+        self._sesion("This text is perfectly written and has no mistakes", [], "E3")
+        textos, _ = self._textos()
+        self.assertEqual(textos["E3"]["error_count"], 0)
+        self.assertEqual(textos["E3"]["e100"], 0.0)
+
+    def test_el_recuento_del_modelo_no_se_tira_si_es_lo_unico_que_hay(self):
+        """Un dato aproximado vale más que ninguno; lo que no vale es no decirlo."""
+        self._sesion("He have twenty years and he live in Madrid now", None, "E4",
+                     errors_count={"grammatical": 2})
+        textos, _ = self._textos()
+        self.assertEqual(textos["E4"]["metric_source"], "errors_count")
+        self.assertEqual(textos["E4"]["error_count"], 2)
+
+    def test_una_sesion_sin_normalizar_sigue_leyendose_del_blob(self):
+        s = self._sesion("I goed to the school with my friend yesterday",
+                         [{"error": "goed", "correction": "went", "type": "grammatical"}], "E5")
+        self.db.query(md.Essay).filter(md.Essay.session_id == s["id"]).delete()
+        self.db.commit()
+        self.db.expire_all()
+        textos, _ = self._textos()
+        self.assertEqual(textos["E5"]["metric_source"], "errors_list")
+        self.assertEqual(textos["E5"]["error_count"], 1)
+
+    def test_la_tabla_del_pdf_explica_la_fila_sin_datos(self):
+        from services import progress_report_service as pr
+        self._sesion("A text whose correction was never recorded at all", None, "E6")
+        bundle, err = self.an.student_analytics(self.db, self.alu.id, self.prof.id)
+        self.assertIsNone(err)
+        capturadas = []
+        original = pr._table
+        pr._table = lambda rows, *a, **k: (capturadas.append(rows), original(rows, *a, **k))[1]
+        try:
+            pr.student_progress_pdf(bundle)
+        finally:
+            pr._table = original
+        tabla = next(r for r in capturadas if r and r[0][0] == "#")
+        self.assertIn("sin lista de errores", "; ".join(str(c) for c in tabla[1]))
+
+
 if __name__ == "__main__":
     unittest.main()
