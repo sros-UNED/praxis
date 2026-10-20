@@ -5,6 +5,7 @@ Handles saving and retrieving student exercise sessions.
 import json
 from datetime import datetime
 from sqlalchemy.orm import Session
+from utils import procedencia
 from models.database import ExerciseSession, SessionExercise, Course, CourseEnrollment
 
 
@@ -92,6 +93,10 @@ def save_exercise_session(
         topic=topic,
         score=score,
         exercise_type=exercise_type,
+        # Procedencia: la pone el servidor a partir de su propia configuracion.
+        # Si viniera del frontend seria un dato declarado por el cliente, que es
+        # justo lo que no sirve para saber con que se corrigio de verdad.
+        **procedencia.de_la_correccion(),
         responses=json.dumps(responses) if responses else None,
         updated_at=datetime.utcnow(),
         essay_id=str(essay_id)[:64] if essay_id else None,

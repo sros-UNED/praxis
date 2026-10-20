@@ -120,6 +120,13 @@ class ExerciseSession(Base):
     updated_at = Column(DateTime, nullable=True)            # última vez que se guardó la sesión
     essay_id = Column(String(64), nullable=True)            # misma redacción: original y sus reescrituras
     attempt = Column(Integer, nullable=True)                # 1 = texto original, 2+ = reescrituras
+    # Procedencia: con qué se corrigió. Lo rellena el servidor, no el frontend.
+    # Sin esto no se puede saber meses después si una sesión la corrigió el
+    # modelo comercial o el propio, ni con qué versión del contrato.
+    provider = Column(String(32), nullable=True)            # openai, vllm, ollama...
+    model = Column(String(128), nullable=True)              # gpt-4o-2024-08-06, Llama-3.3-70B...
+    prompt_version = Column(String(16), nullable=True)      # hash del contrato de corrección
+    app_commit = Column(String(16), nullable=True)          # commit desplegado
     
     # Relationships
     user = relationship("User", back_populates="exercise_sessions")
@@ -140,6 +147,10 @@ class ExerciseSession(Base):
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
             'essay_id': self.essay_id,
             'attempt': self.attempt,
+            'provider': self.provider,
+            'model': self.model,
+            'prompt_version': self.prompt_version,
+            'app_commit': self.app_commit,
             'exercises': [e.to_dict() for e in self.exercises] if self.exercises else []
         }
 

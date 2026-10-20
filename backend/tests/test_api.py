@@ -217,6 +217,54 @@ class TestAiRoutes(ApiTestCase):
         self.assertEqual(datos["correct_answers"], 0)
         self.assertTrue(datos["continue_practice"])
 
+    def test_la_sesion_guarda_con_que_se_corrigio(self):
+        """
+        Sin estos cuatro campos, dentro de seis meses no se sabe si una sesion la
+        corrigio el modelo comercial o el propio, ni con que version del
+        contrato, y cualquier comparacion antes/despues queda invalidada.
+        """
+        r = self.client.post("/api/exercises/session", headers=self.student,
+                             json={"user_prompt": "", "topic": "t", "score": 5.0,
+                                   "responses": {"original_text": "I goed"}})
+        self.assertEqual(r.status_code, 201)
+        sesion = r.get_json()["session"]
+        for campo in ("provider", "model", "prompt_version", "app_commit"):
+            self.assertIn(campo, sesion)
+        self.assertTrue(sesion["provider"])
+        self.assertTrue(sesion["model"])
+        # 12 caracteres de hash del contenido de prompts/correction.txt
+        self.assertRegex(sesion["prompt_version"] or "", r"^[0-9a-f]{12}$")
+
+    def test_la_procedencia_no_la_dicta_el_cliente(self):
+        """Si el frontend la mandase, seria un dato declarado por el cliente."""
+        r = self.client.post("/api/exercises/session", headers=self.student,
+                             json={"user_prompt": "", "topic": "t",
+                                   "provider": "inventado", "model": "falso",
+                                   "prompt_version": "000000000000",
+                                   "app_commit": "deadbeef"})
+        sesion = r.get_json()["session"]
+        self.assertNotEqual(sesion["provider"], "inventado")
+        self.assertNotEqual(sesion["model"], "falso")
+        self.assertNotEqual(sesion["prompt_version"], "000000000000")
+
+    def test_la_version_del_prompt_cambia_con_el_contrato(self):
+        from utils import procedencia
+        procedencia.prompt_version.cache_clear()
+        antes = procedencia.prompt_version("correction")
+        ruta = os.path.join(procedencia.PROMPTS_DIR, "correction.txt")
+        with open(ruta, "rb") as f:
+            original = f.read()
+        try:
+            with open(ruta, "wb") as f:
+                f.write(original + b"\n# comentario de prueba\n")
+            procedencia.prompt_version.cache_clear()
+            self.assertNotEqual(procedencia.prompt_version("correction"), antes)
+        finally:
+            with open(ruta, "wb") as f:
+                f.write(original)
+            procedencia.prompt_version.cache_clear()
+        self.assertEqual(procedencia.prompt_version("correction"), antes)
+
     def test_introduction_with_empty_prompt(self):
         self.llm_response = {"introduction": "Hi", "redaction_request": "Write"}
         r = self.client.post("/api/introduction", headers=self.student, json={"user_prompt": ""})
