@@ -90,6 +90,17 @@ CODEBOOK = {
         ("question_order", "Posición interna de la pregunta (grupo × 100 + pregunta; × 3 en sesiones antiguas)."),
         ("exercise_group", "Nº de ejercicio dentro de la sesión (cada ejercicio tiene ≥ 3 preguntas)."),
         ("exercise_type", "multiple | fillBlank | textFree | …"),
+        ("skill", "Lo que el generador declara que practica la tarea, en inglés y sin normalizar "
+                  "(p. ej. 'Orthographic: Correct spelling'). Útil como dato crudo: la misma cosa "
+                  "aparece escrita de muchas formas distintas."),
+        ("target_class", "Clase de error que practica la pregunta, con los mismos valores que "
+                         "errors.error_class, deducida de la forma del ejercicio: de la frase mala "
+                         "frente a la corregida (textFree) o de la solución frente a los distractores "
+                         "(multiple). Vacía en los de rellenar huecos, donde no hay dos versiones que "
+                         "comparar, y cuando los distractores no coinciden en una sola clase. Vacía "
+                         "NO significa que la tarea no practique nada: significa que de su forma no se "
+                         "deduce qué practica. Cruzándola con errors.error_class se puede ver si lo que "
+                         "se practica se corresponde con lo que el alumno falla."),
         ("answered", "1 si el alumno respondió."),
         ("is_correct", "1 correcta, 0 incorrecta, vacío = no corregida."),
         ("question / student_answer / correct_answer / feedback", "Texto libre de la pregunta, respuesta, solución y retroalimentación."),
@@ -180,7 +191,7 @@ def course_dataset_zip(data: dict, include_texts: bool = True) -> io.BytesIO:
                               "word_count", "short_text", "error_count", "e100", "text_score_0_10"]),
         "errors.csv": (errors, ["text_id", "student_code", "error_index", "type", "error_class"]),
         "answers.csv": (answers, ["text_id", "student_code", "question_order", "exercise_group",
-                                  "exercise_type", "answered", "is_correct"]),
+                                  "exercise_type", "target_class", "answered", "is_correct"]),
         "rewrites.csv": (rewrites, ["essay_id", "student_code", "v1_text_id", "v2_text_id"]),
     }
     buf = io.BytesIO()

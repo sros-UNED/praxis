@@ -154,6 +154,117 @@ class NormalizarUnaSesion(unittest.TestCase):
         self.assertIn("No se pudo normalizar", "\n".join(reg.output))
 
 
+class QuePracticaCadaEjercicio(unittest.TestCase):
+    """La clase que ejercita una tarea, deducida de su forma."""
+
+    def test_correccion_de_frase_da_la_clase_del_cambio(self):
+        c = normalizacion.clase_del_ejercicio
+        self.assertEqual(c("textFree", "She go to school every day.",
+                           "She goes to school every day."), "flexion")
+        self.assertEqual(c("textFree", "I depend of my parents.",
+                           "I depend on my parents."), "equivocada")
+        self.assertEqual(c("textFree", "He bought a car red yesterday.",
+                           "He bought a red car yesterday."), "orden")
+
+    def test_opcion_multiple_da_la_clase_si_los_distractores_coinciden(self):
+        c = normalizacion.clase_del_ejercicio
+        self.assertEqual(c("multiple", "She arrived ___ the airport.", "at",
+                           ["in", "on", "at"]), "equivocada")
+        self.assertEqual(c("multiple", "Tom ___ a small dog.", "has",
+                           ["have", "haves", "has"]), "flexion")
+
+    def test_rellenar_huecos_no_determina_la_clase(self):
+        """No hay dos versiones que comparar: se deja nula y se dice por qué."""
+        self.assertIsNone(normalizacion.clase_del_ejercicio(
+            "fillBlank", "She arrived ___ the airport.", "at"))
+
+    def test_el_skill_declarado_evita_confundir_ortografia_con_flexion(self):
+        """
+        'beleive'/'believe' comparten raíz y distancia corta, igual que
+        'go'/'goes': sin la categoría del generador saldría flexión.
+        """
+        c = normalizacion.clase_del_ejercicio
+        self.assertEqual(c("multiple", "I ___ in you.", "believe",
+                           ["beleive", "believe", "believee"]), "flexion")
+        self.assertEqual(c("multiple", "I ___ in you.", "believe",
+                           ["beleive", "believe", "believee"],
+                           skill="Orthographic: Correct spelling"), "ortografia")
+
+    def test_una_reescritura_entera_no_se_clasifica(self):
+        self.assertIsNone(normalizacion.clase_del_ejercicio(
+            "textFree", "Me and him going to the shop for to buy some breads.",
+            "He and I are going to the shop to buy some bread."))
+
+
+class AnotarLosEjercicios(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        md.Base.metadata.create_all(bind=md.engine)
+
+    def setUp(self):
+        self.db = md.SessionLocal()
+        self.addCleanup(self.db.close)
+        u = md.User(email=f"e{id(self)}@t.es", password_hash="x", name="E", role="student")
+        self.db.add(u)
+        self.db.commit()
+        self.uid = u.id
+
+    _TAREAS = [{
+        "skill": "Orthographic: Correct spelling", "type": "multiple",
+        "exercises": [{"exercise": "I ___ in you.", "solution": "believe",
+                       "options": ["beleive", "believe", "believee"]},
+                      {"exercise": "He got a ___.", "solution": "receipt",
+                       "options": ["reciept", "receipt", "receit"]}],
+    }, {
+        "skill": "Grammatical: Verb agreement", "type": "textFree",
+        "exercises": [{"exercise": "She go to school.", "solution": "She goes to school."}],
+    }]
+
+    def _guardar(self, tareas, n_preguntas=3):
+        ejercicios = [{"question": f"q{i}", "order_index": i} for i in range(n_preguntas)]
+        s, err = exercise_service.save_exercise_session(
+            self.db, user_id=self.uid, topic="t", score=1.0,
+            responses={"original_text": "un texto cualquiera", "exercises": tareas},
+            exercises=ejercicios, essay_id="E", attempt=1)
+        self.assertIsNone(err)
+        return s
+
+    def _filas(self, sid):
+        return (self.db.query(md.SessionExercise)
+                .filter(md.SessionExercise.session_id == sid)
+                .order_by(md.SessionExercise.order_index).all())
+
+    def test_se_guarda_el_skill_y_la_clase(self):
+        s = self._guardar(self._TAREAS)
+        filas = self._filas(s["id"])
+        self.assertEqual([f.target_class for f in filas],
+                         ["ortografia", "ortografia", "flexion"])
+        self.assertEqual(filas[0].skill, "Orthographic: Correct spelling")
+        self.assertEqual(filas[2].skill, "Grammatical: Verb agreement")
+
+    def test_si_no_cuadra_el_numero_de_preguntas_no_se_anota_nada(self):
+        """Anotar mal es peor que no anotar: el emparejamiento va por posición."""
+        s = self._guardar(self._TAREAS, n_preguntas=2)
+        self.assertEqual([f.target_class for f in self._filas(s["id"])], [None, None])
+
+    def test_actualizar_la_sesion_no_duplica_la_redaccion(self):
+        """
+        Una sesión se guarda al terminar la primera ronda y se actualiza en cada
+        ronda siguiente, así que esto se llama varias veces sobre la misma.
+        """
+        s = self._guardar(self._TAREAS)
+        exercise_service.update_session_score(
+            self.db, session_id=s["id"], user_id=self.uid, score=9.0,
+            responses={"original_text": "un texto cualquiera", "exercises": self._TAREAS,
+                       "correction": {"errors": [{"error": "go", "correction": "goes",
+                                                  "type": "grammatical"}]}})
+        essays = self.db.query(md.Essay).filter(md.Essay.session_id == s["id"]).all()
+        self.assertEqual(len(essays), 1)
+        self.assertEqual(essays[0].error_count, 1)
+        self.assertEqual(len(essays[0].errors), 1)
+
+
 class InformeDelProfesor(unittest.TestCase):
     """
     El informe tiene que leer de las tablas y, sobre todo, tiene que decir

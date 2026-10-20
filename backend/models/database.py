@@ -250,6 +250,12 @@ class SessionExercise(Base):
     exercise_type = Column(String(50), nullable=True)  # 'multiple', 'fillBlank', 'textFree', etc.
     correction = Column(Text, nullable=True)  # AI correction/feedback
     feedback = Column(Text, nullable=True)  # Additional feedback
+    # Que practica esta pregunta. `skill` es lo que declara el generador, texto
+    # libre; `target_class` es una de las seis clases de error, deducida de la
+    # forma del ejercicio y nula cuando de su forma no se deduce (ver
+    # services/normalizacion.clase_del_ejercicio).
+    skill = Column(String(255), nullable=True)
+    target_class = Column(String(20), nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     
     # Relationships
@@ -269,6 +275,8 @@ class SessionExercise(Base):
             'exercise_type': self.exercise_type,
             'correction': self.correction,
             'feedback': self.feedback,
+            'skill': self.skill,
+            'target_class': self.target_class,
             'created_at': self.created_at.isoformat() if self.created_at else None
         }
 

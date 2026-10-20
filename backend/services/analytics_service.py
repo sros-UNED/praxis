@@ -182,6 +182,11 @@ def _session_rows(session: ExerciseSession, code: str, course_id_requested):
             "question_order": e.order_index,
             "exercise_group": _group_index(e.order_index, stride),
             "exercise_type": e.exercise_type,
+            # Que practica la pregunta: `skill` tal como lo declaro el generador
+            # y `target_class` deducida de la forma del ejercicio (nula en los de
+            # rellenar huecos, donde no hay dos versiones que comparar).
+            "skill": e.skill,
+            "target_class": e.target_class,
             "answered": int(answered),
             "is_correct": e.is_correct,
             "question": e.question,

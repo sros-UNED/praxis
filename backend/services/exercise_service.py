@@ -118,6 +118,7 @@ def save_exercise_session(
         normalizacion.normalizar(db, user_id=user_id, session_id=session.id,
                                  responses=responses, essay_id=session.essay_id,
                                  attempt=session.attempt)
+        normalizacion.anotar_ejercicios(db, session_id=session.id, responses=responses)
     except Exception as e:
         # Un fallo normalizando no puede costarle al alumno su sesion
         logger.exception("No se pudo normalizar la sesion %s: %s", session.id, e)
@@ -153,6 +154,7 @@ def update_session_score(db: Session, session_id: int, user_id: int, score: floa
         normalizacion.normalizar(db, user_id=user_id, session_id=session.id,
                                  responses=responses, essay_id=session.essay_id,
                                  attempt=session.attempt)
+        normalizacion.anotar_ejercicios(db, session_id=session.id, responses=responses)
     except Exception as e:
         # Un fallo normalizando no puede costarle al alumno su sesion
         logger.exception("No se pudo normalizar la sesion %s: %s", session.id, e)

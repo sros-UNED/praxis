@@ -164,12 +164,25 @@ def normalizar(db, *, user_id: int, session_id: int | None, responses: dict | No
     corrección ya guardada. Devuelve el Essay, o None si no había texto que
     normalizar. No hace commit: lo hace quien llama, en la misma transacción que
     la sesión.
+
+    Es idempotente: una sesión se guarda al terminar la primera ronda y se
+    actualiza en cada ronda siguiente, de modo que esto se llama varias veces
+    sobre la misma sesión. Si ya había una redacción normalizada se sustituye,
+    porque la corrección de la que sale es la misma y lo que puede haber
+    cambiado es que ahora venga más completa.
     """
     if not isinstance(responses, dict):
         return None
     texto = responses.get("original_text") or responses.get("redaction")
     if not texto:
         return None
+
+    if session_id is not None:
+        previa = db.query(Essay).filter(Essay.session_id == session_id).all()
+        for vieja in previa:
+            db.delete(vieja)   # cascade borra tambien sus detected_errors
+        if previa:
+            db.flush()
 
     correccion = responses.get("correction") if isinstance(responses.get("correction"), dict) else {}
     errores = _errores_del_blob(responses)
@@ -213,3 +226,147 @@ def normalizar(db, *, user_id: int, session_id: int | None, responses: dict | No
             description=e.get("description"),
         ))
     return essay
+
+
+# ---------------------------------------------------------------------------
+# Que clase de error ejercita cada tarea
+#
+# El generador declara un `skill` por tarea ("Grammatical: Verb tense and
+# agreement"), texto libre en ingles que se guarda tal cual. Para cruzar lo que
+# se practica con lo que el alumno falla hace falta ademas una de las seis
+# clases, y esa NO se le pide al modelo: se deduce de la forma del ejercicio
+# cuando la forma la determina, y se deja nula cuando no.
+#
+#   textFree   el enunciado es una frase con un error y la solucion es la misma
+#              frase corregida: comparando las dos sale la clase exacta.
+#   multiple   la solucion frente a cada opcion incorrecta da un contraste
+#              clasificable; solo se acepta si todas coinciden en la clase.
+#   fillBlank  un hueco y la palabra que va en el. No hay dos versiones que
+#              comparar, asi que la clase no es derivable y queda nula.
+#
+# De modo que la cobertura es parcial y conviene no olvidarlo al leer los
+# recuentos: `target_class` nula no significa que la tarea no practique nada,
+# significa que de su forma no se deduce que practica.
+
+def _clase_por_diff(mala: str, buena: str) -> str | None:
+    """
+    Clase del cambio entre dos versiones de la misma frase.
+
+    Recorta el prefijo y el sufijo de palabras que coinciden y clasifica lo que
+    queda en medio. Devuelve None si no queda nada (frases iguales) o si el
+    cambio afecta a mas de tres palabras por lado, que es donde un diff de
+    palabras deja de identificar un error y empieza a ser una reescritura.
+    """
+    a, b = _palabras(mala), _palabras(buena)
+    if not a or not b or a == b:
+        return None
+    if sorted(a) == sorted(b):
+        return ORDEN
+    ini = 0
+    while ini < len(a) and ini < len(b) and a[ini] == b[ini]:
+        ini += 1
+    fin = 0
+    while (fin < len(a) - ini and fin < len(b) - ini
+           and a[len(a) - 1 - fin] == b[len(b) - 1 - fin]):
+        fin += 1
+    nucleo_a, nucleo_b = a[ini:len(a) - fin], b[ini:len(b) - fin]
+    if len(nucleo_a) > 3 or len(nucleo_b) > 3:
+        return None
+    return clase_de_error(" ".join(nucleo_a), " ".join(nucleo_b))
+
+
+def _categoria_del_skill(skill: str | None) -> str | None:
+    """
+    Saca del `skill` declarado la categoría del sistema.
+
+    Hace falta porque la ortografía no se distingue por la forma: 'beleive' y
+    'believe' comparten raíz y distancia corta, igual que 'go' y 'goes', de modo
+    que sin esta pista un ejercicio de ortografía se clasificaría como flexión.
+    El generador escribe el `skill` como 'Orthographic: Correct spelling' o
+    'Grammatical: Verb tense and agreement', así que la categoría viene delante.
+    """
+    s = (skill or "").lower()
+    if "orthograph" in s or "spelling" in s:
+        return "orthographic"
+    if "connector" in s or "linking" in s:
+        return "connectors"
+    if "grammat" in s:
+        return "grammatical"
+    return None
+
+
+def clase_del_ejercicio(tipo: str | None, enunciado: str | None, solucion: str | None,
+                        opciones=None, skill: str | None = None) -> str | None:
+    """
+    Clase de error que practica un ejercicio, o None si no se deduce.
+
+    En `textFree` con hueco y pista entre paréntesis ('He ___ (to be) seven')
+    el diff compara el hueco con la forma correcta, de modo que la categoría
+    sale bien pero la clase fina es aproximada. Es un límite conocido y por eso
+    `skill` se guarda aparte, sin interpretar.
+    """
+    tipo = (tipo or "").strip()
+    categoria = _categoria_del_skill(skill)
+    if categoria == "orthographic":
+        # La declara el generador y no hay nada que deducir: practicar cómo se
+        # escribe una palabra es ortografía sea cual sea la forma del ejercicio.
+        return ORTOGRAFIA
+    if tipo == "textFree":
+        return _clase_por_diff(enunciado or "", solucion or "")
+    if tipo == "multiple" and isinstance(opciones, list):
+        sol = (solucion or "").strip()
+        clases = {clase_de_error(o.strip(), sol, categoria)
+                  for o in opciones if isinstance(o, str) and o.strip() and o.strip() != sol}
+        # Una sola clase entre todos los distractores: el contraste es univoco.
+        return clases.pop() if len(clases) == 1 else None
+    return None
+
+
+def _tareas_del_blob(responses: dict | None) -> list[dict]:
+    tareas = (responses or {}).get("exercises")
+    return [t for t in tareas if isinstance(t, dict)] if isinstance(tareas, list) else []
+
+
+def anotar_ejercicios(db, *, session_id: int, responses: dict | None) -> int:
+    """
+    Copia a `session_exercises` el `skill` de cada tarea y la clase deducida.
+
+    El emparejamiento va por recorrido plano -- las preguntas en el mismo orden
+    en que el frontend las aplana -- y no por aritmetica sobre order_index,
+    porque el paso entre grupos ha cambiado de 3 a 100 y esa cuenta no vale para
+    las sesiones viejas. Si el numero de preguntas no cuadra no se anota nada:
+    anotar mal es peor que no anotar.
+    """
+    from models.database import SessionExercise  # local: evita un ciclo de import
+
+    plano = []
+    for tarea in _tareas_del_blob(responses):
+        preguntas = tarea.get("exercises")
+        if not isinstance(preguntas, list):
+            continue
+        for q in preguntas:
+            if isinstance(q, dict):
+                plano.append((tarea, q))
+    if not plano:
+        return 0
+
+    filas = (db.query(SessionExercise)
+             .filter(SessionExercise.session_id == session_id)
+             .order_by(SessionExercise.order_index).all())
+    if len(filas) != len(plano):
+        logger.info("Sesion %s: %s preguntas guardadas frente a %s en la respuesta; "
+                    "no se anota la clase ejercitada", session_id, len(filas), len(plano))
+        return 0
+
+    anotadas = 0
+    for fila, (tarea, q) in zip(filas, plano):
+        fila.skill = (tarea.get("skill") or None)
+        fila.target_class = clase_del_ejercicio(
+            tarea.get("type") or fila.exercise_type,
+            q.get("exercise") or fila.question,
+            q.get("solution") or fila.correct_answer,
+            q.get("options"),
+            skill=fila.skill)
+        if fila.target_class:
+            anotadas += 1
+    return anotadas
