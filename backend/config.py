@@ -9,7 +9,12 @@ load_dotenv()
 # --- Flask / servidor ---
 FLASK_DEBUG = os.getenv("FLASK_DEBUG", "False").lower() in ("true", "1", "yes")
 PORT = int(os.getenv("PORT", "5000"))
-CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
+# Por defecto solo el frontend local. El comodin sigue siendo posible poniendo
+# CORS_ORIGINS=* a mano, pero no puede ser lo que pase si nadie configura nada:
+# un despliegue al que se le olvida esta variable no debe quedar abierto a que
+# cualquier pagina llame a su API desde el navegador de un alumno con sesion.
+CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:8081").split(",")
+                if o.strip()]
 
 # --- Modelo de lenguaje ---
 # LLM_PROVIDER: openai | ollama | together

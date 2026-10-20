@@ -41,6 +41,23 @@ services:
       # La base de datos vive fuera de la imagen para que sobreviva a un rebuild
       - ./backend/instance:/app/instance
     restart: unless-stopped
+    # Que el proceso este vivo no quiere decir que el servicio funcione: lo que
+    # se rompe es la base (volumen sin montar, esquema por detras de las
+    # migraciones) y eso un `docker ps` no lo ve. /api/health si lo comprueba.
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:5000/api/health', timeout=5).status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+    # El log va a la salida estandar y de la rotacion se encarga Docker. Sin
+    # esto el fichero json del contenedor crece sin limite hasta llenar el disco.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 
   frontend:
     build:
@@ -48,8 +65,14 @@ services:
     ports:
       - "${FRONTEND_PORT:-8081}:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 
 # Nota sobre VITE_BACKEND_URL: el compose heredado la pasaba como variable de
 # entorno al contenedor del frontend, y no hacia nada de nada. Las variables

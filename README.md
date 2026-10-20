@@ -63,6 +63,26 @@ Variables relacionadas: `DATABASE_URL` (por defecto SQLite en
 y conviene poner a `false` en producción para que no aparezca un curso que nadie
 ha creado en el panel del profesor.
 
+## Operación
+
+`GET /api/health` comprueba que la base responde y en qué revisión de esquema
+está, sin pedir token: es la que usa el healthcheck del compose, que así no da
+por bueno un contenedor que arranca y no sirve. Devuelve `200` si todo va,
+`503` si la base no responde o si el esquema está por detrás de las migraciones.
+Distingue los tres casos a propósito —la base falla, el esquema está viejo, no
+se sabe en qué revisión está— porque no son lo mismo y el log que hay que mirar
+es distinto en cada uno.
+
+El registro va a la salida estándar, que es lo que corresponde en un contenedor:
+de la rotación se encarga Docker y por eso el compose fija `max-size`. Fuera de
+un contenedor, `LOG_FILE` pide un fichero con rotación propia. En ninguno de los
+dos casos se registra el texto del alumno: una redacción es un dato personal y
+un log no es sitio para guardarla. De cada llamada al modelo se registra cuánto
+costó, no qué decía.
+
+`CORS_ORIGINS` ya no vale `*` por defecto, sino el frontend local. El comodín
+sigue siendo posible, pero hay que pedirlo y queda avisado en el log.
+
 ## Límite de uso y gasto del modelo
 
 Cada corrección es una llamada a un modelo de lenguaje y se paga. Sin límite, un
