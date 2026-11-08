@@ -12,7 +12,8 @@ from functools import lru_cache
 
 import config
 from llm import LLMError, complete_json
-from teaching.metrics import text_metrics
+from teaching import clases
+from teaching.metrics import count_words, text_metrics
 
 PROMPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prompts")
 
@@ -187,6 +188,17 @@ def correct_text(text: str) -> dict:
     return result
 
 
+# Nombres de las clases tal como los entiende el prompt, que esta en ingles.
+_CLASE_EN_INGLES = {
+    clases.FALTA: "missing word",
+    clases.SOBRA: "unnecessary word",
+    clases.ORTOGRAFIA: "spelling",
+    clases.FLEXION: "wrong form of the right word",
+    clases.ORDEN: "word order",
+    clases.EQUIVOCADA: "wrong word choice",
+}
+
+
 def generate_exercises(original_text: str, corrected_text: str, errors_count: dict,
                        errors: list = None) -> dict:
     """
@@ -204,6 +216,20 @@ def generate_exercises(original_text: str, corrected_text: str, errors_count: di
             {k: e.get(k) for k in ("error", "type", "correction", "description")}
             for e in errors if isinstance(e, dict)
         ]
+        # Que practicar lo decide el servidor, no el modelo. El recuento por las
+        # tres categorias de pantalla no distingue una errata de un problema de
+        # concordancia -- el 86 % de los errores cae en "grammatical" -- asi que
+        # con el solo delante el generador se quedaba sin criterio. El reparto
+        # va por clase linguistica y corregido por el recall de cada una.
+        reparto = clases.reparto_de_ejercicios(
+            payload["errors"], count_words(original_text or ""))
+        payload["focus"] = {
+            "n_exercises": reparto["n_ejercicios"],
+            "classes": [_CLASE_EN_INGLES.get(c, c) for c in reparto["clases"]],
+            "share": {_CLASE_EN_INGLES.get(c, c): v
+                      for c, v in reparto["perfil"].items()},
+            "few_errors": reparto["pocos_errores"],
+        }
     result = _fix_fill_blanks(_run("exercises", payload))
     if not result.get("tasks"):
         # El modelo no devolvió ejercicios utilizables: se reintenta una vez

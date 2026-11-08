@@ -506,5 +506,86 @@ class LocateErrorsTests(unittest.TestCase):
         self.assertIsNone(e["end"])
 
 
+class RepartoDeEjerciciosTest(unittest.TestCase):
+    """
+    Que practica el alumno lo decide el servidor, no el modelo.
+
+    El recuento por las tres categorias de pantalla no sirve para esto: el 86 %
+    de los errores cae en "grammatical", asi que con el solo delante el
+    generador no distingue una errata de un problema de concordancia. El reparto
+    va por clase linguistica y corregido por el recall de cada una.
+    """
+
+    LARGO = " ".join(["word"] * 200)
+
+    def _rep(self, errores, palabras=200):
+        from teaching.clases import reparto_de_ejercicios
+        return reparto_de_ejercicios(errores, palabras)
+
+    def test_con_pocos_errores_un_solo_ejercicio_y_enhorabuena(self):
+        """
+        Tres errores no son un diagnostico, y nueve items sacados de uno acaban
+        siendo nueve veces la misma palabra.
+        """
+        r = self._rep([{"error": "have", "correction": "has", "type": "grammatical"}])
+        self.assertEqual(r["n_ejercicios"], 1)
+        self.assertTrue(r["pocos_errores"])
+        self.assertEqual(r["clases"], ["flexion"])
+
+    def test_en_un_texto_corto_no_se_felicita_a_nadie(self):
+        """Tres errores en 300 palabras es excelente; en 40 no lo es."""
+        r = self._rep([{"error": "have", "correction": "has", "type": "grammatical"}],
+                      palabras=35)
+        self.assertFalse(r["pocos_errores"])
+
+    def test_el_reparto_se_corrige_por_el_recall_de_cada_clase(self):
+        """
+        Seis faltas de ortografia y dos preposiciones: en crudo la ortografia se
+        lleva el 75 %. Pero de la ortografia se ve casi todo (recall 0,85) y de
+        las preposiciones uno de cada tres (0,32), asi que el alumno
+        probablemente tiene muchas mas preposiciones mal de las que se ven.
+        """
+        r = self._rep([{"error": "recieve", "correction": "receive", "type": "orthographic"}] * 6 +
+                      [{"error": "of", "correction": "on", "type": "grammatical"}] * 2)
+        self.assertLess(r["perfil"]["ortografia"], 0.75)
+        self.assertGreater(r["perfil"]["equivocada"], 2 / 8)
+
+    def test_nunca_se_piden_mas_de_tres_ejercicios(self):
+        r = self._rep([{"error": "a", "correction": "b", "type": "grammatical"},
+                       {"error": "c", "correction": "", "type": "grammatical"},
+                       {"error": "", "correction": "d", "type": "grammatical"},
+                       {"error": "recieve", "correction": "receive", "type": "orthographic"},
+                       {"error": "a b", "correction": "b a", "type": "grammatical"}] * 3)
+        self.assertEqual(r["n_ejercicios"], 3)
+        self.assertEqual(len(r["clases"]), 3)
+
+    def test_si_no_hay_material_se_completa_por_donde_el_sistema_es_ciego(self):
+        """No al azar: donde menos ve es donde mas probable es que haya errores."""
+        from teaching.clases import CLASES_CIEGAS
+        r = self._rep([{"error": "recieve", "correction": "receive",
+                        "type": "orthographic"}] * 8)
+        self.assertEqual(r["clases"][0], "ortografia")
+        self.assertTrue(set(r["clases"][1:]) <= set(CLASES_CIEGAS))
+
+    def test_el_generador_recibe_el_reparto(self):
+        from unittest import mock as _mock
+        from teaching import tasks
+        visto = {}
+
+        def espia(nombre, payload):
+            visto["payload"] = payload
+            return {"tasks": [{"instructions": "x", "skill": "y", "type": "fillBlank",
+                               "exercises": [{"exercise": "a ___ b", "solution": "c"}]}]}
+
+        with _mock.patch.object(tasks, "_run", espia):
+            tasks.generate_exercises(
+                self.LARGO, self.LARGO, {"grammatical": 1},
+                [{"error": "have", "correction": "has", "type": "grammatical"}])
+        foco = visto["payload"]["focus"]
+        self.assertEqual(foco["n_exercises"], 1)
+        self.assertTrue(foco["few_errors"])
+        self.assertEqual(foco["classes"], ["wrong form of the right word"])
+
+
 if __name__ == "__main__":
     unittest.main()
