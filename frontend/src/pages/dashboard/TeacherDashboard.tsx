@@ -3,6 +3,7 @@ import { Card, Table, Button, Modal, Form, Input, message, Tag, Space, Popconfir
 import { PlusOutlined, DeleteOutlined, UserAddOutlined, BarChartOutlined, FileTextOutlined, LineChartOutlined, DownloadOutlined } from '@ant-design/icons';
 import { useAuth } from '../../domain/services/AuthContext';
 import { authFetch, getToken } from '../../domain/services/auth';
+import StudentDashboardPanel from './StudentDashboardPanel';
 
 interface Course {
   id: number;
@@ -61,7 +62,6 @@ interface StudentProgress {
 }
 
 const VERDICT_TAG: Record<string, string> = { progress: 'green', stable: 'gold', regress: 'red', insufficient: 'default' };
-const ERROR_TYPE_LABEL: Record<string, string> = { grammatical: 'Gramática', orthographic: 'Ortografía', connectors: 'Conectores' };
 const PROGRESS_RULE =
   'Veredicto: se comparan los errores por cada 100 palabras de los 2 primeros y los 2 últimos textos originales ' +
   '(sin contar reescrituras). Bajada ≥ 20 %: Progresa; subida ≥ 20 %: Retrocede; si no, Estable. ' +
@@ -104,7 +104,6 @@ const TeacherDashboard: React.FC = () => {
   const [isStatsModalVisible, setIsStatsModalVisible] = useState(false);
   const [isStudentReportModalVisible, setIsStudentReportModalVisible] = useState(false);
   const [courseProgress, setCourseProgress] = useState<Record<string, StudentProgress>>({});
-  const [studentProgress, setStudentProgress] = useState<StudentProgress | null>(null);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [courseStudents, setCourseStudents] = useState<Student[]>([]);
   const [availableStudents, setAvailableStudents] = useState<AvailableStudent[]>([]);
@@ -173,13 +172,10 @@ const TeacherDashboard: React.FC = () => {
       const response = await authFetch(`/api/students/${studentId}/report`);
       const data = await response.json();
       if (data.status === 'success') {
+        // El informe lo monta StudentDashboardPanel, que pide lo que necesita.
+        // Aqui solo hace falta el nombre para el titulo del modal.
         setStudentReport(data.report);
         setIsStudentReportModalVisible(true);
-        setStudentProgress(null);
-        authFetch(`/api/students/${studentId}/progress`)
-          .then((r: Response) => r.json())
-          .then((d: any) => { if (d.status === 'success') setStudentProgress(d.progress); })
-          .catch(() => undefined);
       } else {
         message.error(data.message || 'Failed to fetch student report');
       }
@@ -564,9 +560,9 @@ const TeacherDashboard: React.FC = () => {
         )}
       </Modal>
 
-      {/* Student Report Modal */}
+      {/* Informe del alumno: el dashboard y sus redacciones */}
       <Modal
-        title={studentReport ? `Report - ${studentReport.student.name}` : 'Student Report'}
+        title={studentReport ? `Informe de ${studentReport.student.name}` : 'Informe del alumno'}
         open={isStudentReportModalVisible}
         onCancel={() => {
           setIsStudentReportModalVisible(false);
@@ -574,101 +570,15 @@ const TeacherDashboard: React.FC = () => {
           setSelectedStudentId(null);
         }}
         footer={null}
-        width={800}
+        width={1000}
+        styles={{ body: { maxHeight: '78vh', overflowY: 'auto' } }}
+        destroyOnClose
       >
-        {studentReport && (
-          <div>
-            <div style={{ marginBottom: 16, textAlign: 'right' }}>
-              <Button 
-                type="primary" 
-                icon={<FileTextOutlined />}
-                onClick={async () => {
-                  const token = getToken();
-                  const response = await fetch(`/api/students/${studentReport.student.id}/report/export`, {
-                    headers: { 'Authorization': `Bearer ${token}` }
-                  });
-                  const blob = await response.blob();
-                  const url = window.URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `student_report_${studentReport.student.name}.pdf`;
-                  a.click();
-                  window.URL.revokeObjectURL(url);
-                }}
-              >
-                Download PDF
-              </Button>
-              <Button
-                style={{ marginLeft: 8 }}
-                icon={<LineChartOutlined />}
-                onClick={() => downloadFile(`/api/students/${studentReport.student.id}/progress/export`,
-                  `progreso_${studentReport.student.name}.pdf`)}
-              >
-                Informe de progreso (PDF)
-              </Button>
-            </div>
-            {studentProgress && (
-              <Alert
-                style={{ marginBottom: 16 }}
-                type={studentProgress.verdict === 'progress' ? 'success' : studentProgress.verdict === 'regress' ? 'error'
-                  : studentProgress.verdict === 'stable' ? 'warning' : 'info'}
-                showIcon
-                message={<span><b>{studentProgress.verdict_label}</b> · {studentProgress.n_texts_original} texto(s) original(es)
-                  {studentProgress.first_level ? ` · Nivel ${studentProgress.first_level} → ${studentProgress.last_level}` : ''}</span>}
-                description={<>
-                  <div>{studentProgress.verdict_explanation}</div>
-                  {studentProgress.persistent_error_types && (
-                    <div>Errores persistentes: {studentProgress.persistent_error_types.split(';')
-                      .map(t => ERROR_TYPE_LABEL[t] || t).join(', ')}</div>
-                  )}
-                </>}
-              />
-            )}
-            <Row gutter={16} style={{ marginBottom: 24 }}>
-              <Col span={8}>
-                <Card>
-                  <Statistic title="Total Courses" value={studentReport.total_courses} />
-                </Card>
-              </Col>
-              <Col span={8}>
-                <Card>
-                  <Statistic title="Total Sessions" value={studentReport.total_sessions} />
-                </Card>
-              </Col>
-              <Col span={8}>
-                <Card>
-                  <Statistic title="Overall Average" value={studentReport.avg_score} precision={1} suffix="/ 10" />
-                </Card>
-              </Col>
-            </Row>
-            <h3>Email: {studentReport.student.email}</h3>
-            {studentReport.courses.map((courseData: any) => (
-              <Card key={courseData.course_id} title={courseData.course_name} style={{ marginBottom: 16 }}>
-                <p><strong>Sessions:</strong> {courseData.total_sessions} | <strong>Average:</strong> {courseData.avg_score}</p>
-                <Table
-                  dataSource={courseData.sessions}
-                  columns={[
-                    { title: 'Topic', dataIndex: 'topic', key: 'topic' },
-                    { 
-                      title: 'Score', 
-                      dataIndex: 'score', 
-                      key: 'score',
-                      render: (score: number) => score ? `${score}/10` : '-',
-                    },
-                    { 
-                      title: 'Date', 
-                      dataIndex: 'created_at', 
-                      key: 'created_at',
-                      render: (date: string) => date ? new Date(date).toLocaleDateString() : '-',
-                    },
-                  ]}
-                  rowKey="id"
-                  pagination={false}
-                  size="small"
-                />
-              </Card>
-            ))}
-          </div>
+        {selectedStudentId && (
+          <StudentDashboardPanel
+            studentId={selectedStudentId}
+            studentName={studentReport?.student?.name}
+          />
         )}
       </Modal>
     </div>
