@@ -183,6 +183,36 @@ def student_dashboard_png(student_id):
                      download_name=f"dashboard_{student_id}.png")
 
 
+@bp.route("/students/<int:student_id>/report.pdf", methods=["GET"])
+@teacher_required("Only teachers can access reports")
+def student_dashboard_pdf(student_id):
+    """El informe imprimible: el dashboard y detras las redacciones."""
+    with db_session() as db:
+        datos, err = dashboard_service.dashboard_alumno(
+            db, student_id, current_user_id(), min_alumnos=_min_alumnos())
+        if err:
+            return error(err, 403 if "permiso" in err else 404)
+        redacciones = _redacciones(db, student_id)
+    png = None
+    try:
+        from services.dashboard_figura import dibujar
+        png = dibujar(datos)
+    except ImportError:
+        # Sin matplotlib el informe sale sin grafico, pero sale: las redacciones
+        # y las cifras siguen siendo utiles.
+        logger.error("matplotlib no esta instalado: el informe ira sin grafico")
+    except Exception:
+        logger.exception("Error dibujando el dashboard de %s", student_id)
+    try:
+        from services.dashboard_pdf import informe_alumno_pdf
+        pdf = informe_alumno_pdf(datos, png, redacciones)
+    except Exception:
+        logger.exception("Error componiendo el informe de %s", student_id)
+        return error("An internal error occurred", 500)
+    return send_file(pdf, mimetype="application/pdf", as_attachment=True,
+                     download_name=f"informe_alumno_{student_id}.pdf")
+
+
 @bp.route("/students/<int:student_id>/essays", methods=["GET"])
 @teacher_required("Only teachers can access reports")
 def student_essays(student_id):
@@ -199,25 +229,29 @@ def student_essays(student_id):
             db, student_id, current_user_id())
         if err:
             return error(err, 403 if "permiso" in err else 404)
-        redacciones = (db.query(Essay)
-                       .filter(Essay.user_id == student_id)
-                       .order_by(Essay.created_at, Essay.id).all())
-        salida = []
-        for e in redacciones:
-            salida.append({
-                "id": e.id, "essay_id": e.essay_id, "attempt": e.attempt,
-                "created_at": e.created_at.isoformat() if e.created_at else None,
-                "writing_prompt": e.writing_prompt, "level": e.level,
-                "word_count": e.word_count,
-                # Nulo significa «no se guardaron los errores», que no es cero.
-                "error_count": e.error_count,
-                "original_text": e.original_text,
-                "corrected_text": e.corrected_text,
-                "errors": [{
-                    "error": x.fragment, "correction": x.correction,
-                    "type": x.system_type, "error_class": x.error_class,
-                    "description": x.description,
-                    "start": x.start, "end": x.end,
-                } for x in sorted(e.errors, key=lambda x: x.position or 0)],
-            })
-        return jsonify({"status": "success", "essays": salida}), 200
+        return jsonify({"status": "success",
+                        "essays": _redacciones(db, student_id)}), 200
+
+
+def _redacciones(db, student_id: int) -> list:
+    """Las redacciones del alumno con sus errores situados, en orden."""
+    salida = []
+    for e in (db.query(Essay).filter(Essay.user_id == student_id)
+              .order_by(Essay.created_at, Essay.id).all()):
+        salida.append({
+            "id": e.id, "essay_id": e.essay_id, "attempt": e.attempt,
+            "created_at": e.created_at.isoformat() if e.created_at else None,
+            "writing_prompt": e.writing_prompt, "level": e.level,
+            "word_count": e.word_count,
+            # Nulo significa «no se guardaron los errores», que no es cero.
+            "error_count": e.error_count,
+            "original_text": e.original_text,
+            "corrected_text": e.corrected_text,
+            "errors": [{
+                "error": x.fragment, "correction": x.correction,
+                "type": x.system_type, "error_class": x.error_class,
+                "description": x.description,
+                "start": x.start, "end": x.end,
+            } for x in sorted(e.errors, key=lambda x: x.position or 0)],
+        })
+    return salida
