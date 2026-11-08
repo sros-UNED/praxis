@@ -130,6 +130,55 @@ modelo, los tokens y lo que tardó —ningún texto del alumno— y es la que pe
 responder a «cuánto cuesta un grupo de 60 en un trimestre» con un dato en vez de
 con una estimación. `services.uso_service.resumen_de_gasto(db)` lo resume.
 
+## El informe del alumno para el profesor
+
+Al pulsar sobre un alumno, el profesor ve un informe de cinco paneles dibujado
+en el servidor, sus redacciones con los errores subrayados y un botón para
+llevárselo en PDF.
+
+    GET /api/students/<id>/dashboard        las cifras en JSON
+    GET /api/students/<id>/dashboard.png    el mismo informe dibujado
+    GET /api/students/<id>/report.pdf       el informe y las redacciones enteras
+    GET /api/students/<id>/essays           las redacciones con sus errores
+
+Las cuatro aceptan `?min_alumnos=N` (entre 2 y 200, por defecto 10) y las cuatro
+exigen que quien pregunta sea profesor del alumno.
+
+El dibujo se hace en el servidor con matplotlib —de ahí la dependencia— para que
+la pantalla y el PDF no puedan decir cosas distintas. Si matplotlib no está
+instalado, `dashboard.png` y `report.pdf` responden 503 con un mensaje claro y el
+resto del sistema sigue funcionando.
+
+Qué se dibuja y por qué:
+
+1. **Mejora por tipo de error.** El eje del informe. Compara la primera mitad de
+   las redacciones del alumno con la segunda, por cada clase de error. No es un
+   corte en una fecha fija: así un alumno que entregó mucho en octubre y poco en
+   noviembre no sale penalizado por el calendario.
+2. **Reparto de los ejercicios que ha recibido.** Para poder ver si lo que el
+   sistema le manda practicar tiene algo que ver con lo que falla.
+3. **Contexto: errores por cada 100 palabras, con la longitud de cada
+   redacción.** Las dos cosas van siempre juntas y a propósito: una tasa que baja
+   mientras el texto encoge no es una mejora, es un alumno escribiendo menos.
+   El e100 es contexto, no el eje.
+4. **Su posición en la clase**, como nube de puntos sin nombres.
+5. **Su evolución frente a la mediana de la clase.**
+
+Los paneles 4 y 5 solo se dibujan si el grupo llega al mínimo de alumnos que
+elige el profesor y si el alumno tiene al menos tres redacciones; si no, el panel
+aparece con un marco y la razón escrita dentro, no en blanco.
+
+**No hay fiabilidad por clase de error en el informe.** Es una decisión
+deliberada. Lo que sí hay que saber al leerlo: la corrección automática detecta
+en torno a nueve de cada diez faltas de ortografía, pero menos de la mitad de los
+errores de gramática y menos de la cuarta parte de los de conectores. Un panel
+que baja puede ser un alumno que mejora o un detector que se despista. Por eso
+las redacciones están ahí al lado, para leerlas.
+
+No se guarda ningún PNG ni ningún PDF: se generan al pedirlos, a partir de
+`essays`, `detected_errors` y `session_exercises`. No hay instantáneas que
+mantener sincronizadas ni que puedan quedarse viejas.
+
 ## Frontend:
   Instalar nodeenv para el despliegue del frontend:
   ```

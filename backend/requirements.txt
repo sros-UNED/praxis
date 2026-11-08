@@ -25,3 +25,6 @@ bcrypt==5.0.0
 reportlab==5.0.1
 gunicorn==26.2.0
 psycopg2-binary==2.9.13
+# Dibuja el informe del profesor en el servidor, para que la pantalla y el PDF
+# no puedan divergir. Arrastra numpy y Pillow: unos 40 MB en la imagen.
+matplotlib==3.11.2
