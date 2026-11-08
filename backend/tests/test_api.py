@@ -438,6 +438,58 @@ class LocateErrorsTests(unittest.TestCase):
               "correction": "persons"}])
         self.assertEqual(self.TEXTO[e["start"]:e["end"]], "people")
 
+    def test_un_fragmento_corto_no_se_situa_dentro_de_otra_palabra(self):
+        """
+        Regresion del 8/11/2026. Sobre 526 redacciones, 524 posiciones partian
+        una palabra: la 'a' de 'had', el 'it' de 'writing', el 'in' de
+        'individual'. Como subcadena la posicion es valida y como error es
+        falsa, y el alumno acaba viendo subrayada media palabra que no tiene
+        nada que ver. Si no hay ninguna aparicion que respete los limites de
+        palabra, se deja sin posicion: el error sigue en la lista y no se
+        subraya nada.
+        """
+        texto = "I had one donut."
+        from teaching.tasks import locate_errors
+        (e,) = locate_errors(texto, [{"before": "had", "error": "a",
+                                      "correction": "the"}])
+        self.assertIsNone(e["start"])
+
+    def test_la_palabra_suelta_si_se_situa(self):
+        """La otra cara: cuando el fragmento SI es una palabra, se localiza."""
+        texto = "I had one donut."
+        from teaching.tasks import locate_errors
+        a, b = locate_errors(texto, [
+            {"before": "I", "error": "had", "correction": "have"},
+            {"before": "I had", "error": "one", "correction": "a"}])
+        self.assertEqual(texto[a["start"]:a["end"]], "had")
+        self.assertEqual(texto[b["start"]:b["end"]], "one")
+
+    def test_un_fragmento_de_puntuacion_si_puede_ir_pegado_a_una_palabra(self):
+        """
+        La frontera se exige solo del lado en que el fragmento empieza o acaba
+        en caracter de palabra. Una coma va pegada a la palabra anterior y eso
+        no la convierte en una posicion falsa.
+        """
+        texto = "Dear Sir or Madam, I am writing to you."
+        from teaching.tasks import locate_errors
+        (e,) = locate_errors(texto, [{"before": "Madam", "error": ",",
+                                      "correction": ":"}])
+        self.assertEqual(texto[e["start"]:e["end"]], ",")
+
+    def test_un_ancla_que_lleva_el_error_dentro_de_otra_palabra_no_vale(self):
+        """
+        El ancla puede apuntar a una coincidencia que parta una palabra. Vale
+        tan poco como la de la busqueda por subcadena y se descarta igual.
+        """
+        texto = "I was very exited about it."
+        from teaching.tasks import locate_errors
+        (e,) = locate_errors(texto, [{"before": "very ex", "error": "it",
+                                      "correction": "its"}])
+        # 'it' existe suelto al final; nunca debe caer dentro de 'exited'
+        self.assertNotEqual(e["start"], texto.find("exited") + 2)
+        if e["start"] is not None:
+            self.assertEqual(texto[e["start"]:e["end"]], "it")
+
     def test_el_ancla_elige_la_aparicion_correcta_no_la_primera(self):
         """El ancla debe recorrer todas sus apariciones hasta hallar el error."""
         texto = "the cat and the dog and the cat ran"

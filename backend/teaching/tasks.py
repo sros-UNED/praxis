@@ -45,6 +45,45 @@ def introduction() -> dict:
     return _run("introduction", "")
 
 
+def _es_palabra(ch: str | None) -> bool:
+    """True si el caracter forma parte de una palabra (letra, digito o apostrofo)."""
+    return bool(ch) and (ch.isalnum() or ch == "'")
+
+
+def _en_frontera(texto: str, ini: int, fragmento: str) -> bool:
+    """
+    True si `fragmento` ocupa [ini, ini+len) sin partir una palabra.
+
+    Sin esta comprobacion, un fragmento corto se situa en la primera coincidencia
+    que haya, que casi siempre esta dentro de otra palabra: la 'a' de 'had', el
+    'it' de 'writing', el 'in' de 'individual'. La posicion es valida como
+    subcadena y completamente falsa como error, y el alumno acaba viendo
+    subrayada media palabra que no tiene nada que ver.
+
+    La frontera solo se exige en el lado donde el fragmento empieza o acaba en
+    caracter de palabra: un fragmento que empieza por coma (', and what') puede
+    ir pegado a la palabra anterior sin que eso sea un error.
+    """
+    fin = ini + len(fragmento)
+    if not fragmento:
+        return True
+    if _es_palabra(fragmento[0]) and _es_palabra(texto[ini - 1] if ini > 0 else None):
+        return False
+    if _es_palabra(fragmento[-1]) and _es_palabra(texto[fin] if fin < len(texto) else None):
+        return False
+    return True
+
+
+def _buscar_en_frontera(texto: str, fragmento: str, desde: int):
+    """Primera aparicion de `fragmento` desde `desde` que no parta una palabra."""
+    pos = texto.find(fragmento, desde)
+    while pos != -1:
+        if _en_frontera(texto, pos, fragmento):
+            return pos
+        pos = texto.find(fragmento, pos + 1)
+    return None
+
+
 def _tras_el_ancla(texto: str, ancla: str, fragmento: str, desde: int):
     """
     Posición del fragmento erróneo inmediatamente detrás del ancla, o None.
@@ -62,9 +101,9 @@ def _tras_el_ancla(texto: str, ancla: str, fragmento: str, desde: int):
             j += 1
         if not fragmento:
             return i
-        if texto.startswith(fragmento, i):
+        if texto.startswith(fragmento, i) and _en_frontera(texto, i, fragmento):
             return i
-        if texto.startswith(fragmento, j):
+        if texto.startswith(fragmento, j) and _en_frontera(texto, j, fragmento):
             return j
         pos = texto.find(ancla, pos + 1)
     return None
@@ -118,10 +157,14 @@ def locate_errors(text: str, errors) -> list:
         if not fragmento.strip():
             continue
         desde = cursor.get(fragmento, 0)
-        pos = texto.find(fragmento, desde)
-        if pos == -1:
-            pos = texto.find(fragmento)
-        if pos == -1:
+        pos = _buscar_en_frontera(texto, fragmento, desde)
+        if pos is None:
+            pos = _buscar_en_frontera(texto, fragmento, 0)
+        if pos is None:
+            # No hay ninguna aparicion que no parta una palabra. Se deja sin
+            # posicion a proposito: el error sigue en la lista de la correccion
+            # y no se subraya nada. Subrayar la letra equivocada le enseña algo
+            # falso a un alumno que no tiene criterio para rebatirlo.
             continue
         err["start"], err["end"] = pos, pos + len(fragmento)
         cursor[fragmento] = pos + max(len(fragmento), 1)
