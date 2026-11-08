@@ -1,8 +1,11 @@
+import io
 import logging
 
-from flask import Blueprint, send_file
+from flask import Blueprint, jsonify, request, send_file
 
 from api.common import current_user_id, db_session, error, teacher_required
+from models.database import Essay
+from services import dashboard_service
 from services.course_service import get_course_stats, get_student_report
 from services.report_service import course_report_pdf, student_report_pdf
 
@@ -129,3 +132,92 @@ def export_course_dataset(course_id):
     stamp = datetime.utcnow().strftime("%Y%m%d")
     return send_file(zipped, mimetype="application/zip", as_attachment=True,
                      download_name=f"teacherai_curso{course_id}_{stamp}{'' if include_texts else '_sin_textos'}.zip")
+
+
+# ---------------------------------------------------------------------------
+# Dashboard del alumno
+#
+# Tres rutas que sirven lo mismo de tres formas: los numeros en JSON, el dibujo
+# en PNG y las redacciones con sus errores. El dibujo se hace en el servidor
+# para que la pantalla y el PDF no puedan divergir (ver dashboard_figura).
+
+def _min_alumnos():
+    """El minimo para comparar con el grupo lo elige el profesor."""
+    try:
+        valor = int(request.args.get("min_alumnos", dashboard_service.MIN_ALUMNOS_GRUPO))
+    except (TypeError, ValueError):
+        return dashboard_service.MIN_ALUMNOS_GRUPO
+    return max(2, min(valor, 200))
+
+
+@bp.route("/students/<int:student_id>/dashboard", methods=["GET"])
+@teacher_required("Only teachers can access reports")
+def student_dashboard(student_id):
+    """Los cinco paneles en JSON, para pintar las cifras al lado del dibujo."""
+    with db_session() as db:
+        datos, err = dashboard_service.dashboard_alumno(
+            db, student_id, current_user_id(), min_alumnos=_min_alumnos())
+        if err:
+            return error(err, 403 if "permiso" in err else 404)
+        return jsonify({"status": "success", "dashboard": datos}), 200
+
+
+@bp.route("/students/<int:student_id>/dashboard.png", methods=["GET"])
+@teacher_required("Only teachers can access reports")
+def student_dashboard_png(student_id):
+    with db_session() as db:
+        datos, err = dashboard_service.dashboard_alumno(
+            db, student_id, current_user_id(), min_alumnos=_min_alumnos())
+        if err:
+            return error(err, 403 if "permiso" in err else 404)
+    try:
+        from services.dashboard_figura import dibujar
+        png = dibujar(datos)
+    except ImportError:
+        logger.error("matplotlib no esta instalado: no se puede dibujar el dashboard")
+        return error("Chart rendering is not available on this server", 503)
+    except Exception:
+        logger.exception("Error dibujando el dashboard de %s", student_id)
+        return error("An internal error occurred", 500)
+    return send_file(io.BytesIO(png), mimetype="image/png",
+                     download_name=f"dashboard_{student_id}.png")
+
+
+@bp.route("/students/<int:student_id>/essays", methods=["GET"])
+@teacher_required("Only teachers can access reports")
+def student_essays(student_id):
+    """
+    Las redacciones del alumno con sus errores situados.
+
+    Van con `start` y `end` para que el profesor las vea subrayadas con el mismo
+    componente que usa el alumno. El texto corregido se incluye aparte: el
+    profesor necesita poder contradecir al sistema, y para eso tiene que ver las
+    dos versiones.
+    """
+    with db_session() as db:
+        datos, err = dashboard_service.dashboard_alumno(
+            db, student_id, current_user_id())
+        if err:
+            return error(err, 403 if "permiso" in err else 404)
+        redacciones = (db.query(Essay)
+                       .filter(Essay.user_id == student_id)
+                       .order_by(Essay.created_at, Essay.id).all())
+        salida = []
+        for e in redacciones:
+            salida.append({
+                "id": e.id, "essay_id": e.essay_id, "attempt": e.attempt,
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+                "writing_prompt": e.writing_prompt, "level": e.level,
+                "word_count": e.word_count,
+                # Nulo significa «no se guardaron los errores», que no es cero.
+                "error_count": e.error_count,
+                "original_text": e.original_text,
+                "corrected_text": e.corrected_text,
+                "errors": [{
+                    "error": x.fragment, "correction": x.correction,
+                    "type": x.system_type, "error_class": x.error_class,
+                    "description": x.description,
+                    "start": x.start, "end": x.end,
+                } for x in sorted(e.errors, key=lambda x: x.position or 0)],
+            })
+        return jsonify({"status": "success", "essays": salida}), 200
