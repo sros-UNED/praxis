@@ -514,13 +514,14 @@ const TeacherDashboard: React.FC = () => {
                   Datos para investigación
                 </Button>
               </Tooltip>
-              <Tooltip title="Igual, pero sin redacciones, errores ni respuestas en texto libre (pueden contener datos personales).">
+              <Tooltip title="El mismo ZIP, solo con las cifras: sin redacciones, sin los errores uno a uno y sin las respuestas escritas por el alumno.">
                 <Button
-                  type="link"
+                  style={{ marginLeft: 8 }}
+                  icon={<DownloadOutlined />}
                   onClick={() => downloadFile(`/api/courses/${selectedCourse?.id}/dataset/export?texts=0`,
                     `teacherai_datos_${selectedCourse?.name}_sin_textos.zip`)}
                 >
-                  sin textos
+                  Datos sin textos
                 </Button>
               </Tooltip>
             </div>
