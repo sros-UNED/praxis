@@ -5,6 +5,12 @@ Los casos son los de la tabla que se acordó antes de escribirla, uno por fila.
 """
 import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import entorno  # noqa: F401,E402  fija la base de pruebas antes que nada
+
+import os
+import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 

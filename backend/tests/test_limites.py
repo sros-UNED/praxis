@@ -14,14 +14,20 @@ from __future__ import annotations
 
 import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import entorno  # noqa: F401,E402  fija la base de pruebas antes que nada
+
+import os
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _tmp = tempfile.mkdtemp()
-os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmp, 'limites.db')}"
-os.environ["JWT_SECRET_KEY"] = "test-secret-key-with-at-least-32-characters!"
+os.environ.setdefault("DATABASE_URL", f"sqlite:///{os.path.join(_tmp, 'limites.db')}")
+os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-with-at-least-32-characters!")
 os.environ.setdefault("OPENAI_API_KEY", "test")
 os.environ["LLM_LIMIT_ENABLED"] = "true"
 os.environ["LLM_LIMIT_PER_DAY"] = "3"

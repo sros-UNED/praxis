@@ -12,6 +12,12 @@ grupo se calle cuando no hay grupo suficiente.
 from __future__ import annotations
 
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import entorno  # noqa: F401,E402  fija la base de pruebas antes que nada
+
+import os
 import random
 import sys
 import tempfile

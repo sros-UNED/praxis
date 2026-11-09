@@ -8,6 +8,12 @@ mal, que es justo cuando ya no se pueden comprobar con calma.
 
 from __future__ import annotations
 
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import entorno  # noqa: F401,E402  fija la base de pruebas antes que nada
+
 import logging
 import os
 import sys

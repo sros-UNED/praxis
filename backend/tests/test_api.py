@@ -5,6 +5,12 @@ habla con el LLM se sustituye por un doble.
 Ejecutar desde backend/:
     python -m unittest discover -s tests -v
 """
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import entorno  # noqa: F401,E402  fija la base de pruebas antes que nada
+
 import json
 import os
 import sys
@@ -14,8 +20,8 @@ from unittest import mock
 
 # --- Entorno de pruebas: BD temporal y secretos falsos (antes de importar la app) ---
 _tmpdir = tempfile.mkdtemp()
-os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmpdir, 'test.db')}"
-os.environ["JWT_SECRET_KEY"] = "test-secret-key-with-at-least-32-characters!"
+os.environ.setdefault("DATABASE_URL", f"sqlite:///{os.path.join(_tmpdir, 'test.db')}")
+os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-with-at-least-32-characters!")
 os.environ.setdefault("OPENAI_API_KEY", "test")
 # El limite de uso del modelo se prueba aparte, en test_limites.py. Aqui se
 # desactiva para que estas pruebas no dependan de cuantas llamadas hagan: si no,
