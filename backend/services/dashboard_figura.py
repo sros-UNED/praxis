@@ -130,9 +130,18 @@ def _panel_mejora(ax, mejora: dict) -> None:
                 fontsize=5.9, color=NARANJA)
     ax.set_yticks(y); ax.set_yticklabels([c["nombre"] for c in clases], fontsize=6.6)
     ax.set_xlabel("errores por 100 palabras")
-    ax.set_title(titulo, fontsize=8.4, loc="left", pad=26, fontweight="bold")
+    # Si alguna redacción se ha quedado fuera por no tener los errores uno a
+    # uno, se dice aquí. Callarlo haría pasar por completo un panel que no lo
+    # está, y el profesor no tendría forma de saberlo.
+    fuera = mejora.get("n_sin_desglose") or 0
+    aviso = ("" if not fuera else
+             f"\nQuedan fuera {fuera} redacci{'ón' if fuera == 1 else 'ones'} "
+             f"sin los errores registrados uno a uno.")
+    # El título sube cuando el subtítulo pasa a tres líneas; si no, lo pisa.
+    ax.set_title(titulo, fontsize=8.4, loc="left", pad=26 if not aviso else 34,
+                 fontweight="bold")
     _subtitulo(ax, "barra más corta = menos errores ahora que al empezar.\n"
-                   "La barra es la tasa; la cifra, cuántos errores fueron.")
+                   "La barra es la tasa; la cifra, cuántos errores fueron." + aviso)
     ax.legend(frameon=False, fontsize=6.2, loc="lower right", handlelength=1.1)
     ax.margins(x=0.16, y=0.04)
 

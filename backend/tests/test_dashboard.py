@@ -188,3 +188,55 @@ class CasosLimite(_Escenario):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SinDesglose(unittest.TestCase):
+    """
+    Redacciones de las que no consta la lista de errores, error a error.
+
+    Pasa en producción: si el modelo no devuelve la lista, `essays.error_count`
+    queda nulo y solo hay, como mucho, un total. Esas redacciones no pueden
+    entrar en lo que se cuenta por clase, porque aportarían palabras al
+    denominador y ningún error al numerador: la tasa bajaría sola y el alumno
+    parecería mejorar por una redacción que no se registró.
+    """
+
+    def _texto(self, tid, palabras, fuente):
+        return {"text_id": tid, "word_count": palabras, "is_rewrite": 0,
+                "submitted_at": f"2026-03-{tid:02d}T10:00:00",
+                "metric_source": fuente, "error_count": None,
+                "e100": None}
+
+    def _errores(self, tid, n, clase="ortografia"):
+        return [{"text_id": tid, "error_class": clase} for _ in range(n)]
+
+    def test_una_redaccion_sin_lista_no_diluye_la_tasa(self):
+        # Dos redacciones con lista, 10 errores por cada 100 palabras, y una
+        # tercera sin lista metida en medio. La tasa tiene que seguir siendo 10.
+        textos = [self._texto(1, 100, "tables"), self._texto(2, 100, "errors_count"),
+                  self._texto(3, 100, "tables")]
+        errores = self._errores(1, 10) + self._errores(3, 10)
+        m = ds._mejora(textos, errores)
+        orto = next(c for c in m["clases"] if c["clase"] == "ortografia")
+        # Sin el filtro serían 20 errores entre 300 palabras: 6,67 en vez de 10.
+        self.assertEqual(orto["primeras_tasa"], 10.0)
+        self.assertEqual(orto["ultimas_tasa"], 10.0)
+        self.assertEqual(m["n_sin_desglose"], 1)
+
+    def test_con_una_sola_redaccion_desglosada_se_dice_por_que(self):
+        textos = [self._texto(1, 100, "tables"),
+                  self._texto(2, 100, "tables_no_errors"),
+                  self._texto(3, 100, "errors_count")]
+        m = ds._mejora(textos, self._errores(1, 5))
+        self.assertFalse(m["disponible"])
+        self.assertIn("registrados uno a uno", m["motivo"])
+        self.assertEqual(m["n_sin_desglose"], 2)
+
+    def test_el_e100_por_clase_usa_solo_las_redacciones_con_lista(self):
+        textos = [dict(self._texto(1, 100, "tables"), e100=10.0, error_count=10),
+                  dict(self._texto(2, 100, "errors_count"), e100=8.0, error_count=8)]
+        total, porclase = ds._e100_reciente(textos, self._errores(2, 0))
+        # La segunda es la única de la segunda mitad y no tiene lista: el total
+        # sale de su recuento, pero el reparto por clase se queda sin base.
+        self.assertEqual(total, 8.0)
+        self.assertIsNone(porclase["ortografia"])

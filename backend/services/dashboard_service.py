@@ -62,6 +62,23 @@ def _originales(textos: list) -> list:
                   key=lambda t: (t.get("submitted_at") or "", t["text_id"]))
 
 
+def _con_desglose(textos: list) -> list:
+    """
+    Los textos de los que consta la lista de errores, uno a uno y con su clase.
+
+    Hace falta para todo lo que se cuenta POR CLASE. Una redacción de la que
+    solo se guardó el total —o de la que no se guardó nada— aporta sus palabras
+    al denominador y ningún error al numerador, así que la tasa por clase baja
+    sola y el alumno parece mejorar por una redacción que no se registró. El
+    informe entero descansa en que nulo no es cero; aquí también.
+
+    `metric_source` lo pone analytics_service: "tables" es la lista completa,
+    "errors_count" solo el total que dio el modelo y "tables_no_errors" ni una
+    cosa ni la otra.
+    """
+    return [t for t in textos if t.get("metric_source") == "tables"]
+
+
 def _errores_por_clase(errores: list, ids_texto=None) -> dict:
     cuenta = {c: 0 for c in CLASES}
     for e in errores:
@@ -87,11 +104,18 @@ def _mejora(textos: list, errores: list) -> dict:
     por clase son pequeños: un alumno puede tener dos faltas de ortografía en un
     texto y ninguna en el siguiente por el azar del tema que le tocó.
     """
-    orig = _originales(textos)
+    todas = _originales(textos)
+    orig = _con_desglose(todas)
+    sin_desglose = len(todas) - len(orig)
     if len(orig) < 2:
-        return {"disponible": False,
-                "motivo": "hacen falta al menos dos redacciones para comparar",
-                "clases": [], "n_primeras": len(orig), "n_ultimas": 0}
+        verbo = "tiene" if len(orig) == 1 else "tienen"
+        motivo = ("hacen falta al menos dos redacciones para comparar"
+                  if not sin_desglose else
+                  f"de sus {len(todas)} redacciones solo {len(orig)} {verbo} los errores "
+                  f"registrados uno a uno, y hacen falta dos para comparar")
+        return {"disponible": False, "motivo": motivo, "clases": [],
+                "n_primeras": len(orig), "n_ultimas": 0,
+                "n_sin_desglose": sin_desglose}
 
     mitad = len(orig) // 2
     primeras, ultimas = orig[:mitad], orig[mitad:]
@@ -110,7 +134,10 @@ def _mejora(textos: list, errores: list) -> dict:
     clases.sort(key=lambda d: -(d["primeras_n"] + d["ultimas_n"]))
     return {"disponible": True, "motivo": None, "clases": clases,
             "n_primeras": len(primeras), "n_ultimas": len(ultimas),
-            "palabras_primeras": pal_p, "palabras_ultimas": pal_u}
+            "palabras_primeras": pal_p, "palabras_ultimas": pal_u,
+            # Cuántas quedan fuera por no tener los errores uno a uno. Se
+            # declara en vez de callarlo: si son la mitad, el panel vale poco.
+            "n_sin_desglose": sin_desglose}
 
 
 def _reparto(errores: list, respuestas: list) -> dict:
@@ -162,8 +189,15 @@ def _e100_reciente(textos: list, errores: list):
     ultimas = orig[mitad:]
     palabras = sum(t["word_count"] or 0 for t in ultimas)
     n = sum(t["error_count"] or 0 for t in ultimas)
-    cuenta = _errores_por_clase(errores, {t["text_id"] for t in ultimas})
-    porclase = {c: _tasa(v, palabras) for c, v in cuenta.items()}
+
+    # El total puede salir de un recuento sin desglosar, pero el reparto por
+    # clase no: ahí solo cuentan las redacciones con la lista error a error, y
+    # con sus palabras. Si no, las clases se diluyen contra un denominador que
+    # incluye textos que no han aportado ningún error.
+    con = _con_desglose(ultimas)
+    pal_con = sum(t["word_count"] or 0 for t in con)
+    cuenta = _errores_por_clase(errores, {t["text_id"] for t in con})
+    porclase = {c: _tasa(v, pal_con) for c, v in cuenta.items()}
     return _tasa(n, palabras), porclase
 
 
