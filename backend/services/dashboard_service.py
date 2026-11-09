@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from models.database import Course, CourseEnrollment, ExerciseSession, User
 from services.analytics_service import _student_bundle, pseudonym
+from services.matriculas import matriculas_de_alumnos
 from teaching.clases import CLASES
 
 logger = logging.getLogger(__name__)
@@ -216,8 +217,9 @@ def _grupo(db: Session, alumno_id: int, curso, min_alumnos: int) -> dict:
     if curso is None:
         return dict(vacio, motivo="el alumno no está en ningún curso")
 
-    matriculas = db.query(CourseEnrollment).filter(
-        CourseEnrollment.course_id == curso.id).all()
+    # Solo alumnos: un profesor matriculado en su propio curso para probar la
+    # herramienta no puede entrar en la nube de puntos ni mover la mediana.
+    matriculas = matriculas_de_alumnos(db, curso.id)
     e100s, perfiles, mio, mi_perfil = [], [], None, {}
     for m in matriculas:
         est = db.query(User).filter(User.id == m.student_id).first()

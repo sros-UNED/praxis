@@ -16,6 +16,7 @@ from statistics import mean
 
 from sqlalchemy.orm import Session
 
+from services.matriculas import matriculas_de_alumnos
 from models.database import Course, CourseEnrollment, ExerciseSession, SessionExercise, User
 from teaching.metrics import ERROR_TYPES, cefr_to_number, text_metrics
 
@@ -452,7 +453,7 @@ def course_analytics(db: Session, course_id: int, teacher_id: int):
         return None, "No tienes permiso para ver este curso"
 
     students = []
-    enrollments = db.query(CourseEnrollment).filter(CourseEnrollment.course_id == course_id).all()
+    enrollments = matriculas_de_alumnos(db, course_id)
     for enr in enrollments:
         student = db.query(User).filter(User.id == enr.student_id).first()
         if not student:

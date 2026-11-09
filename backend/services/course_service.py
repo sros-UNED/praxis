@@ -4,6 +4,7 @@ Handles course CRUD operations and student enrollment.
 """
 import logging
 from sqlalchemy.orm import Session
+from services.matriculas import matriculas_de_alumnos
 from models.database import Course, CourseEnrollment, User, ExerciseSession
 from services.auth_service import get_user_by_email
 
@@ -172,9 +173,7 @@ def get_course_students(db: Session, course_id: int, teacher_id: int) -> tuple:
         return None, "No tienes permiso para ver los alumnos de este curso"
     
     # Get all enrollments
-    enrollments = db.query(CourseEnrollment).filter(
-        CourseEnrollment.course_id == course_id
-    ).all()
+    enrollments = matriculas_de_alumnos(db, course_id)
     
     students_data = []
     for enrollment in enrollments:
@@ -238,9 +237,7 @@ def get_teacher_stats(db: Session, teacher_id: int) -> dict:
     sessions_count = 0
     
     for course in courses:
-        enrollments = db.query(CourseEnrollment).filter(
-            CourseEnrollment.course_id == course.id
-        ).all()
+        enrollments = matriculas_de_alumnos(db, course.id)
         total_students += len(enrollments)
         
         for enrollment in enrollments:
@@ -275,9 +272,7 @@ def get_course_stats(db: Session, course_id: int, teacher_id: int) -> tuple:
     if course.teacher_id != teacher_id:
         return None, "No tienes permiso para ver las estadísticas de este curso"
     
-    enrollments = db.query(CourseEnrollment).filter(
-        CourseEnrollment.course_id == course_id
-    ).all()
+    enrollments = matriculas_de_alumnos(db, course_id)
     
     students_data = []
     for enrollment in enrollments:

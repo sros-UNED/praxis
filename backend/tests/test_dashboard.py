@@ -240,3 +240,46 @@ class SinDesglose(unittest.TestCase):
         # sale de su recuento, pero el reparto por clase se queda sin base.
         self.assertEqual(total, 8.0)
         self.assertIsNone(porclase["ortografia"])
+
+
+class ProfesorMatriculado(unittest.TestCase):
+    """
+    Un profesor matriculado en su propio curso no cuenta como alumno.
+
+    Es algo que conviene que haga —probar la herramienta antes de ponerla
+    delante de una clase— pero sus redacciones de prueba no pueden entrar en
+    las medias del grupo ni mover la mediana con la que se compara a los
+    chavales.
+    """
+
+    def setUp(self):
+        md.Base.metadata.create_all(bind=md.engine)
+        self.db = md.SessionLocal()
+        self.addCleanup(self.db.close)
+        marca = id(self)
+        self.profe = md.User(email=f"pm{marca}@t.es", password_hash="x",
+                             name="Profe", role="teacher")
+        self.alumno = md.User(email=f"am{marca}@t.es", password_hash="x",
+                              name="Alumna", role="student")
+        self.db.add_all([self.profe, self.alumno])
+        self.db.commit()
+        self.curso = md.Course(name=f"Curso {marca}", teacher_id=self.profe.id)
+        self.db.add(self.curso)
+        self.db.commit()
+        # Los dos matriculados: el alumno y el propio profesor.
+        self.db.add_all([
+            md.CourseEnrollment(course_id=self.curso.id, student_id=self.alumno.id),
+            md.CourseEnrollment(course_id=self.curso.id, student_id=self.profe.id)])
+        self.db.commit()
+
+    def test_solo_cuenta_el_alumno(self):
+        from services.matriculas import alumnos_del_curso, matriculas_de_alumnos
+        self.assertEqual([u.id for u in alumnos_del_curso(self.db, self.curso.id)],
+                         [self.alumno.id])
+        self.assertEqual(len(matriculas_de_alumnos(self.db, self.curso.id)), 1)
+
+    def test_la_tabla_del_curso_no_lista_al_profesor(self):
+        from services.course_service import get_course_students
+        filas, err = get_course_students(self.db, self.curso.id, self.profe.id)
+        self.assertIsNone(err)
+        self.assertEqual([f["name"] for f in filas], ["Alumna"])
