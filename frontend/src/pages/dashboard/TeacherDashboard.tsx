@@ -557,20 +557,29 @@ const TeacherDashboard: React.FC = () => {
             <Table
               dataSource={courseStats.students}
               columns={[
-                // Las siete columnas llevan ancho fijo y suman 900, que caben
-                // en el modal de 1000. Los textos largos se recortan con
-                // puntos suspensivos en vez de empujar la tabla fuera del
-                // marco, que es lo que pasaba antes.
+                // Seis columnas con ancho fijo que suman 780. Caben en el
+                // modal de 1000 incluso con la ventana estrecha, que es cuando
+                // el modal se encoge y la ultima columna se salia del marco.
                 {
                   title: 'Rank',
                   key: 'rank',
                   width: 60,
                   render: (_: any, __: any, index: number) => index + 1,
                 },
-                { title: 'Name', dataIndex: 'name', key: 'name', width: 170, ellipsis: true },
-                // El correo es lo que mas ancho ocupa y lo que menos aporta:
-                // el nombre ya identifica al alumno.
-                { title: 'Email', dataIndex: 'email', key: 'email', width: 190, ellipsis: true },
+                // El correo tenia columna propia y se llevaba 190 px, los
+                // mismos que hacian que «Actions» se saliera del marco. Es el
+                // dato que menos aporta de la fila -- el nombre ya identifica
+                // al alumno -- asi que pasa al raton y deja de ocupar sitio.
+                {
+                  title: 'Name',
+                  dataIndex: 'name',
+                  key: 'name',
+                  width: 230,
+                  ellipsis: true,
+                  render: (nombre: string, record: any) => (
+                    <Tooltip title={record.email}>{nombre}</Tooltip>
+                  ),
+                },
                 { title: 'Sessions', dataIndex: 'total_sessions', key: 'total_sessions', width: 85 },
                 {
                   title: 'Progreso',
