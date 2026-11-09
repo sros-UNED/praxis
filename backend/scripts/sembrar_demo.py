@@ -295,9 +295,11 @@ def sembrar(db, profesor, semilla):
             rep = reparto_de_ejercicios(
                 [{"error": e["fragment"], "correction": e["correction"],
                   "type": e["system_type"]} for e in errores], n_pal)
+            aciertos = 0
             for j, clase in enumerate(rep["clases"]):
                 for q in range(3):
                     acierta = rnd.random() < 0.65
+                    aciertos += acierta
                     db.add(SessionExercise(
                         session_id=ses.id, order_index=j * 3 + q,
                         question=f"[{clase}] Choose the correct option ({q + 1}).",
@@ -305,6 +307,13 @@ def sembrar(db, profesor, semilla):
                         is_correct=1 if acierta else 0, score=1.0 if acierta else 0.0,
                         exercise_type="multiple_choice", skill=clase, target_class=clase,
                         created_at=fecha))
+
+            # La nota de la sesión sale de los aciertos que acaban de
+            # generarse, no de un número suelto: la tabla del curso la promedia
+            # y el porcentaje del informe la recalcula de los ítems, así que si
+            # la inventara aquí las dos cifras se contradirían en pantalla.
+            n_items = len(rep["clases"]) * 3
+            ses.score = round(aciertos / n_items * 100, 2) if n_items else None
         resumen.append((nombre, perfil, n_textos))
     db.commit()
     return curso, resumen

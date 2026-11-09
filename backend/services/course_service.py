@@ -186,10 +186,15 @@ def get_course_students(db: Session, course_id: int, teacher_id: int) -> tuple:
                 ExerciseSession.course_id == course_id
             ).all()
             
+            # El promedio se calcula sobre las sesiones QUE TIENEN NOTA, no
+            # sobre todas. Antes el numerador descartaba las que no la tienen y
+            # el denominador las contaba igual, asi que una sesion sin corregir
+            # no bajaba la media: la hundia. Y el `if s.score` descartaba
+            # ademas a quien saco un 0 legitimo mientras lo seguia contando
+            # abajo. Un alumno con un 80 y una sesion sin nota salia con 40.
             total_exercises = len(sessions)
-            avg_score = 0
-            if total_exercises > 0:
-                avg_score = sum(s.score for s in sessions if s.score) / total_exercises
+            con_nota = [s.score for s in sessions if s.score is not None]
+            avg_score = sum(con_nota) / len(con_nota) if con_nota else None
             
             students_data.append({
                 'id': student.id,
@@ -197,7 +202,11 @@ def get_course_students(db: Session, course_id: int, teacher_id: int) -> tuple:
                 'email': student.email,
                 'enrolled_at': enrollment.enrolled_at.isoformat() if enrollment.enrolled_at else None,
                 'total_exercises': total_exercises,
-                'avg_score': round(avg_score, 2) if avg_score else 0
+                # Nulo cuando no hay ninguna nota, que no es lo mismo que un
+                # cero. `scored_sessions` dice sobre cuantas se ha calculado,
+                # para que la pantalla pueda avisar si son pocas.
+                'avg_score': round(avg_score, 2) if avg_score is not None else None,
+                'scored_sessions': len(con_nota),
             })
     
     return students_data, None

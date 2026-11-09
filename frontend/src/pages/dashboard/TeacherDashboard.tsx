@@ -42,7 +42,10 @@ interface CourseStats {
     email: string;
     enrolled_at: string;
     total_sessions: number;
-    avg_score: number;
+    /** Nulo cuando ninguna de sus sesiones tiene nota. No es un cero. */
+    avg_score: number | null;
+    /** Sobre cuántas sesiones corregidas está calculado el promedio. */
+    scored_sessions?: number;
     last_activity: string;
   }[];
 }
@@ -62,10 +65,28 @@ interface StudentProgress {
 }
 
 const VERDICT_TAG: Record<string, string> = { progress: 'green', stable: 'gold', regress: 'red', insufficient: 'default' };
+/**
+ * Qué significa cada etiqueta de la columna «Progreso».
+ *
+ * Va en filas, una por etiqueta, y no en un párrafo corrido: es una leyenda,
+ * y una leyenda se consulta buscando el color que uno tiene delante.
+ */
+const PROGRESS_LEGEND: { verdict: string; label: string; meaning: string }[] = [
+  { verdict: 'progress', label: 'Progresa',
+    meaning: 'comete al menos un 20 % menos de errores que al empezar' },
+  { verdict: 'stable', label: 'Estable',
+    meaning: 'comete más o menos los mismos errores que al empezar' },
+  { verdict: 'regress', label: 'Retrocede',
+    meaning: 'comete al menos un 20 % más de errores que al empezar' },
+  { verdict: 'insufficient', label: 'Datos insuficientes',
+    meaning: 'ha entregado menos de tres redacciones, o no constan sus errores' },
+];
+
 const PROGRESS_RULE =
-  'Veredicto: se comparan los errores por cada 100 palabras de los 2 primeros y los 2 últimos textos originales ' +
-  '(sin contar reescrituras). Bajada ≥ 20 %: Progresa; subida ≥ 20 %: Retrocede; si no, Estable. ' +
-  'Con menos de 3 textos: Datos insuficientes. El informe PDF explica la metodología completa.';
+  'Se cuentan los errores por cada 100 palabras —no los errores a secas, porque los textos cambian ' +
+  'de longitud— y se compara el promedio de sus dos primeras redacciones con el de las dos últimas. ' +
+  'Las reescrituras no entran: mejorar copiando las correcciones no es mejorar. Con solo tres ' +
+  'redacciones, la del medio cuenta en los dos promedios.';
 
 /** Descarga un fichero de la API con el token del profesor */
 const downloadFile = async (url: string, filename: string) => {
@@ -451,7 +472,7 @@ const TeacherDashboard: React.FC = () => {
           setCourseStats(null);
         }}
         footer={null}
-        width={800}
+        width={1000}
       >
         {courseStats && (
           <div>
@@ -503,7 +524,23 @@ const TeacherDashboard: React.FC = () => {
                 </Button>
               </Tooltip>
             </div>
-            <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>{PROGRESS_RULE}</Typography.Paragraph>
+            <div style={{ marginBottom: 12 }}>
+              <Typography.Text strong style={{ fontSize: 12 }}>
+                Columna «Progreso»: compara los errores de sus primeras redacciones con los de las últimas.
+              </Typography.Text>
+              {PROGRESS_LEGEND.map((f) => (
+                <div key={f.verdict} style={{ marginTop: 4 }}>
+                  <Tag color={VERDICT_TAG[f.verdict]} style={{ minWidth: 118, textAlign: 'center' }}>
+                    {f.label}
+                  </Tag>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>{f.meaning}</Typography.Text>
+                </div>
+              ))}
+              <Typography.Paragraph type="secondary"
+                                    style={{ fontSize: 11, marginTop: 8, marginBottom: 0 }}>
+                {PROGRESS_RULE}
+              </Typography.Paragraph>
+            </div>
             <Row gutter={16} style={{ marginBottom: 24 }}>
               <Col span={12}>
                 <Card>
@@ -526,22 +563,40 @@ const TeacherDashboard: React.FC = () => {
                   render: (_: any, __: any, index: number) => index + 1,
                 },
                 { title: 'Name', dataIndex: 'name', key: 'name' },
-                { title: 'Email', dataIndex: 'email', key: 'email' },
-                { title: 'Sessions', dataIndex: 'total_sessions', key: 'total_sessions' },
+                // El correo es lo que mas ancho ocupa y lo que menos aporta
+                // (el nombre ya identifica): se recorta con puntos suspensivos
+                // y el valor entero queda en el title del navegador.
+                { title: 'Email', dataIndex: 'email', key: 'email', ellipsis: true, width: 190 },
+                { title: 'Sessions', dataIndex: 'total_sessions', key: 'total_sessions', width: 90 },
                 {
                   title: 'Progreso',
                   key: 'progress',
                   render: (_: any, record: any) => <VerdictTag progress={courseProgress[String(record.id)]} />,
                 },
                 { 
-                  title: 'Avg Score', 
-                  dataIndex: 'avg_score', 
+                  title: 'Avg Score',
+                  dataIndex: 'avg_score',
                   key: 'avg_score',
-                  render: (score: number) => (
-                    <Tag color={score >= 7 ? 'green' : score >= 5 ? 'orange' : 'red'}>
-                      {score.toFixed(1)}
-                    </Tag>
-                  )
+                  width: 130,
+                  // Nulo no es cero: cuando no hay ninguna sesion con nota se
+                  // dice que no consta, en vez de pintar un 0.0 en rojo que
+                  // haria pasar por pesimo a quien no ha sido evaluado.
+                  render: (score: number | null, record: any) => {
+                    if (score === null || score === undefined) {
+                      return <Tag>sin nota</Tag>;
+                    }
+                    const n = record.scored_sessions;
+                    const tag = (
+                      <Tag color={score >= 70 ? 'green' : score >= 50 ? 'orange' : 'red'}>
+                        {score.toFixed(1)}
+                      </Tag>
+                    );
+                    return n === undefined ? tag : (
+                      <Tooltip title={`Promedio de ${n} ${n === 1 ? 'sesión corregida' : 'sesiones corregidas'}`}>
+                        {tag}
+                      </Tooltip>
+                    );
+                  }
                 },
                 {
                   title: 'Actions',
@@ -555,6 +610,10 @@ const TeacherDashboard: React.FC = () => {
               ]}
               rowKey="id"
               pagination={false}
+              size="small"
+              // Con siete columnas la tabla es mas ancha que el modal. Asi se
+              // desplaza dentro de su marco en vez de salirse de el.
+              scroll={{ x: 'max-content' }}
             />
           </div>
         )}
