@@ -35,14 +35,9 @@ const NavHeader = () => {
                 <Space>
                     {user && (
                         <>
-                            <Button 
-                                type="link" 
-                                icon={<HomeOutlined />} 
-                                onClick={handleHomeClick}
-                                style={{ color: '#fff' }}
-                            >
-                                Inicio
-                            </Button>
+                            {/* El panel del profesor va primero: es donde trabaja.
+                                Antes lo primero era «Inicio», que para él no es
+                                ningún inicio sino la pantalla del alumno. */}
                             {user.role === 'teacher' && (
                                 <Button 
                                     type="link" 
@@ -53,6 +48,18 @@ const NavHeader = () => {
                                     Panel de Profesor
                                 </Button>
                             )}
+                            {/* La misma pantalla, nombrada según quién la abre.
+                                El profesor conserva el acceso a propósito: quien
+                                va a poner esto delante de una clase tiene que
+                                haberlo usado antes. */}
+                            <Button 
+                                type="link" 
+                                icon={<HomeOutlined />} 
+                                onClick={handleHomeClick}
+                                style={{ color: '#fff' }}
+                            >
+                                {user.role === 'teacher' ? 'Vista del alumno' : 'Inicio'}
+                            </Button>
                             {user.role === 'student' && (
                                 <Button 
                                     type="link" 
