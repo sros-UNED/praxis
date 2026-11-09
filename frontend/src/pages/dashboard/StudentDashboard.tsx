@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Card, Typography, List, Tag, Button, message, Empty, Modal, Input } from 'antd';
+import { Alert, Card, Typography, List, Tag, Button, message, Empty, Modal, Input } from 'antd';
 import { useAuth } from '../../domain/services/AuthContext';
 import { getToken } from '../../domain/services/auth';
 
@@ -29,6 +29,9 @@ interface Course {
 const StudentDashboard: React.FC = () => {
     const navigate = useNavigate();
     const { user } = useAuth();
+    // Un profesor puede llegar aquí: al terminar una prueba, la aplicación
+    // lleva a todo el mundo a /student.
+    const esProfesor = user?.role === 'teacher';
     const [sessions, setSessions] = useState<Session[]>([]);
     const [availableCourses, setAvailableCourses] = useState<Course[]>([]);
     const [myCourses, setMyCourses] = useState<Course[]>([]);
@@ -141,8 +144,34 @@ const StudentDashboard: React.FC = () => {
 
     return (
         <div style={{ padding: '24px', maxWidth: '1200px', margin: '0 auto' }}>
-            <Title level={2}>Mi Panel de Estudiante</Title>
-            <Text type="secondary">Bienvenido, {user?.username}</Text>
+            {/* La misma pantalla la abren dos personas distintas. Para un
+                alumno es su panel; para un profesor que ha estado probando la
+                herramienta son sus propias pruebas, y conviene decírselo: si
+                no, parece que está viendo el trabajo de alguien. */}
+            {esProfesor ? (
+                <>
+                    <Title level={2}>Mis pruebas</Title>
+                    <Alert
+                        type="info"
+                        showIcon
+                        style={{ marginTop: 8 }}
+                        message="Estas son las redacciones que has escrito tú al probar la herramienta."
+                        description={
+                            <>
+                                No son las de tus alumnos y no cuentan en las cifras de ningún
+                                curso, ni siquiera de los cursos en los que estés matriculado.
+                                El trabajo de tus alumnos está en el{' '}
+                                <a onClick={() => navigate('/teacher')}>Panel de Profesor</a>.
+                            </>
+                        }
+                    />
+                </>
+            ) : (
+                <>
+                    <Title level={2}>Mi Panel de Estudiante</Title>
+                    <Text type="secondary">Bienvenido, {user?.username}</Text>
+                </>
+            )}
 
             <Card
                 title="Mis Cursos"
