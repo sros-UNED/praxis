@@ -47,7 +47,7 @@ def hash_password(password: str) -> str:
 
 MARCA_CORREO = "@demo.local"
 MARCA_CURSO = "3º ESO B (demostración)"
-CLAVE = "demo1234"
+CLAVE = "12345678"   # la misma que la del profesor: una sola que recordar
 
 # La categoría que declara el sistema, que son tres, frente a la clase
 # lingüística, que son seis. Las dos se guardan y las dos se usan: el informe
