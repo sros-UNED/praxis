@@ -557,20 +557,25 @@ const TeacherDashboard: React.FC = () => {
             <Table
               dataSource={courseStats.students}
               columns={[
+                // Las siete columnas llevan ancho fijo y suman 900, que caben
+                // en el modal de 1000. Los textos largos se recortan con
+                // puntos suspensivos en vez de empujar la tabla fuera del
+                // marco, que es lo que pasaba antes.
                 {
                   title: 'Rank',
                   key: 'rank',
+                  width: 60,
                   render: (_: any, __: any, index: number) => index + 1,
                 },
-                { title: 'Name', dataIndex: 'name', key: 'name' },
-                // El correo es lo que mas ancho ocupa y lo que menos aporta
-                // (el nombre ya identifica): se recorta con puntos suspensivos
-                // y el valor entero queda en el title del navegador.
-                { title: 'Email', dataIndex: 'email', key: 'email', ellipsis: true, width: 190 },
-                { title: 'Sessions', dataIndex: 'total_sessions', key: 'total_sessions', width: 90 },
+                { title: 'Name', dataIndex: 'name', key: 'name', width: 170, ellipsis: true },
+                // El correo es lo que mas ancho ocupa y lo que menos aporta:
+                // el nombre ya identifica al alumno.
+                { title: 'Email', dataIndex: 'email', key: 'email', width: 190, ellipsis: true },
+                { title: 'Sessions', dataIndex: 'total_sessions', key: 'total_sessions', width: 85 },
                 {
                   title: 'Progreso',
                   key: 'progress',
+                  width: 150,
                   render: (_: any, record: any) => <VerdictTag progress={courseProgress[String(record.id)]} />,
                 },
                 { 
@@ -601,6 +606,7 @@ const TeacherDashboard: React.FC = () => {
                 {
                   title: 'Actions',
                   key: 'actions',
+                  width: 125,
                   render: (_: any, record: any) => (
                     <Button type="link" onClick={() => handleViewStudentReport(record.id)}>
                       View Report
@@ -611,9 +617,6 @@ const TeacherDashboard: React.FC = () => {
               rowKey="id"
               pagination={false}
               size="small"
-              // Con siete columnas la tabla es mas ancha que el modal. Asi se
-              // desplaza dentro de su marco en vez de salirse de el.
-              scroll={{ x: 'max-content' }}
             />
           </div>
         )}
