@@ -173,15 +173,29 @@ const StudentDashboard: React.FC = () => {
                 </>
             )}
 
+            {/* Un profesor no se matricula desde aquí. Matricularse en su
+                propio curso es lo que hacía que sus pruebas se mezclaran con
+                el trabajo de la clase, y aunque eso ya está resuelto en las
+                cifras, la puerta no tiene por qué seguir abierta.
+                Si ya está matriculado sí se le enseña dónde, para que lo sepa;
+                si no lo está, la tarjeta entera sobra en esta pantalla. */}
+            {(!esProfesor || myCourses.length > 0) && (
             <Card
-                title="Mis Cursos"
+                title={esProfesor ? "Cursos en los que estás matriculado" : "Mis Cursos"}
                 style={{ marginTop: '24px' }}
-                extra={
+                extra={esProfesor ? undefined : (
                     <Button type="primary" onClick={() => { loadAvailableCourses(); setEnrollModalVisible(true); }}>
                         Unirse a un curso
                     </Button>
-                }
+                )}
             >
+                {esProfesor && (
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                        Estás matriculado como si fueras un alumno. Lo que escribas aquí no
+                        cuenta en las cifras del curso, pero si no era tu intención, pide que
+                        te den de baja.
+                    </Text>
+                )}
                 {myCourses.length > 0 ? (
                     <List
                         dataSource={myCourses}
@@ -198,6 +212,7 @@ const StudentDashboard: React.FC = () => {
                     <Empty description="Todavía no estás matriculado en ningún curso" />
                 )}
             </Card>
+            )}
 
             <Card 
                 title="Mis Sesiones Activas" 
