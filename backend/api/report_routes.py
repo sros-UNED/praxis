@@ -3,9 +3,11 @@ import logging
 
 from flask import Blueprint, jsonify, request, send_file
 
-from api.common import current_user_id, db_session, error, teacher_required
+from api.common import (current_user_id, db_session, error, teacher_required,
+                        token_required)
 from models.database import Essay
 from services import dashboard_service
+from services.alumno_service import mi_progreso
 from services.course_service import get_course_stats, get_student_report
 from services.report_service import course_report_pdf, student_report_pdf
 
@@ -255,3 +257,21 @@ def _redacciones(db, student_id: int) -> list:
             } for x in sorted(e.errors, key=lambda x: x.position or 0)],
         })
     return salida
+
+
+@bp.route("/me/progress", methods=["GET"])
+@token_required
+def mi_propio_progreso():
+    """
+    Lo que el alumno ve de si mismo.
+
+    No lleva id en la ruta a proposito: cada uno ve el suyo y nada mas. Una
+    ruta /students/<id>/... habria que proteger contra que un alumno pusiera
+    el numero de otro, y la forma de no equivocarse en esa comprobacion es no
+    tener que hacerla.
+    """
+    with db_session() as db:
+        datos, err = mi_progreso(db, current_user_id())
+        if err:
+            return error(err, 404)
+        return jsonify({"status": "success", "progress": datos})
