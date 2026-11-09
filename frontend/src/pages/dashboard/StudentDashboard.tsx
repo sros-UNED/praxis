@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { Alert, Card, Typography, List, Tag, Button, message, Empty, Modal, Input } from 'antd';
 import { useAuth } from '../../domain/services/AuthContext';
 import { getToken } from '../../domain/services/auth';
+import MiProgreso from './MiProgreso';
 
 const { Title, Text } = Typography;
 
@@ -172,6 +173,12 @@ const StudentDashboard: React.FC = () => {
                     <Text type="secondary">Bienvenido, {user?.username}</Text>
                 </>
             )}
+
+            {/* Lo primero que ve el alumno es cuánto ha mejorado, no la lista
+                de lo que ha hecho. Para el profesor no se pinta: en esta
+                pantalla él solo tiene pruebas sueltas, y «tu progreso» sobre
+                cuatro textos de prueba no significa nada. */}
+            {!esProfesor && <div style={{ marginTop: 20 }}><MiProgreso /></div>}
 
             {/* Un profesor no se matricula desde aquí. Matricularse en su
                 propio curso es lo que hacía que sus pruebas se mezclaran con

@@ -179,6 +179,53 @@ No se guarda ningún PNG ni ningún PDF: se generan al pedirlos, a partir de
 `essays`, `detected_errors` y `session_exercises`. No hay instantáneas que
 mantener sincronizadas ni que puedan quedarse viejas.
 
+## Lo que ve el alumno de su propio progreso
+
+    GET /api/me/progress
+
+Sin identificador en la ruta, a propósito: cada uno ve el suyo. Una ruta
+`/students/<id>/...` habría que proteger contra que un alumno pusiera el número
+de otro, y la forma de no equivocarse en esa comprobación es no tener que
+hacerla.
+
+No es el informe del profesor recortado. Son dos lectores con necesidades
+opuestas: el profesor necesita saber en quién fijarse de treinta, y el alumno
+qué hacer mañana. De ahí tres diferencias:
+
+- **El eje es su propia mejora, no su nivel.** Compararlo con su yo de
+  septiembre premia el esfuerzo; compararlo con el mejor de la clase premia el
+  punto de partida, que no eligió.
+- **Hay una racha**, que no existe en el informe del profesor. Mide constancia y
+  no resultado, y es lo único que puede subir un alumno que escribe mal.
+- **La comparación con la clase va por cuánto ha mejorado cada uno**, en puntos
+  sin nombre, sin orden y sin puestos.
+
+**Por qué no hay un podio.** Se planteó, como medida de enganche, y se descartó
+con motivo. Un ranking por errores por 100 palabras ordenaría a los alumnos por
+cuántos de sus errores sabe ver el sistema —nueve de cada diez faltas de
+ortografía, menos de la mitad de las de gramática— y no por lo bien que
+escriben. Peor aún: el e100 es una tasa, así que se sube escribiendo menos y más
+simple, justo lo contrario de lo que se busca. Y una competición introducida a
+la vez que la herramienta impide saber después si la mejora vino de la
+retroalimentación o del podio. Hay una prueba que comprueba que la comparación
+no lleva puestos ni nombres; si alguna vez se ordenan y se numeran, deja de ser
+esto.
+
+**La racha** (`services/racha.py`) cuenta semanas, de lunes a domingo. Una semana
+cuenta si el alumno entregó una redacción o si respondió ejercicios: `created_at`
+es cuándo entregó y `updated_at` cuándo tocó la sesión por última vez. No sirve
+`session_exercises.created_at`, que es cuándo se generaron los ejercicios y
+coincide al minuto con la corrección.
+
+Tres detalles que no son evidentes:
+
+- Las fechas se convierten a hora del aula antes de asignar la semana. Se
+  guardan en UTC, y una entrega del domingo a las 23:30 en España ya es lunes
+  en UTC: partiría en dos una racha que el alumno no rompió.
+- La semana en curso no rompe la racha mientras no termine.
+- **Las vacaciones sí la rompen.** Es una decisión deliberada: se puede
+  practicar en Navidad.
+
 ## Frontend:
   Instalar nodeenv para el despliegue del frontend:
   ```

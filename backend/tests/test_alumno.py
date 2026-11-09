@@ -150,3 +150,45 @@ class MiProgreso(_Clase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RutaDeMiProgreso(unittest.TestCase):
+    """
+    La ruta no lleva id: cada uno ve el suyo.
+
+    Lo que se comprueba aquí es justamente eso, que no hay forma de pedir el
+    progreso de otro, porque la ruta no acepta a quién mirar.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        import app as app_mod
+        md.Base.metadata.create_all(bind=md.engine)
+        cls.client = app_mod.create_app(init_database=False).test_client()
+
+    def _alta(self, correo, rol="student"):
+        self.client.post("/api/auth/register", json={
+            "username": correo.split("@")[0], "email": correo,
+            "password": "pw123456", "role": rol})
+        tok = self.client.post("/api/auth/login", json={
+            "email": correo, "password": "pw123456"}).get_json()["token"]
+        return {"Authorization": f"Bearer {tok}"}
+
+    def test_sin_token_no_se_responde(self):
+        self.assertIn(self.client.get("/api/me/progress").status_code, (401, 403))
+
+    def test_cada_uno_recibe_el_suyo(self):
+        a = self._alta(f"r1_{id(self)}@t.es")
+        b = self._alta(f"r2_{id(self)}@t.es")
+        da = self.client.get("/api/me/progress", headers=a).get_json()["progress"]
+        db_ = self.client.get("/api/me/progress", headers=b).get_json()["progress"]
+        self.assertNotEqual(da["alumno"]["id"], db_["alumno"]["id"])
+
+    def test_un_alumno_recien_llegado_recibe_una_respuesta_vacia_pero_valida(self):
+        h = self._alta(f"r3_{id(self)}@t.es")
+        r = self.client.get("/api/me/progress", headers=h)
+        self.assertEqual(r.status_code, 200)
+        p = r.get_json()["progress"]
+        self.assertEqual(p["n_redacciones"], 0)
+        self.assertFalse(p["mejora_disponible"])
+        self.assertEqual(p["racha"]["total"], 0)
