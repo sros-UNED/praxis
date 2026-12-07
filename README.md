@@ -1,283 +1,248 @@
-# Praxis 
- 
-# Despliegue
+# Praxis (TeacherAI)
+
+TeacherAI is an open-source tutor for second-language writing in English. An LLM first corrects the student's text and then proposes practice targeted at the student's most frequent kinds of error; deterministic rules decide what is practised and when the student moves on. The evaluation materials for the EDUCON 2027 paper are in [sros-UNED/teacherAI_eval](https://github.com/sros-UNED/teacherAI_eval).
+
+# Deployment
+
 ## Backend
-  
-  Activar entorno virtual:
+
+  Create and activate a virtual environment:
   ```
   python -m venv .venv
-  .venv/Scripts/Activate.ps1
+  .venv/Scripts/Activate.ps1        # Windows (PowerShell)
+  source .venv/bin/activate         # macOS / Linux
   python -m pip install --upgrade pip setuptools wheel
   ```
-  Instalar requerimientos
+  Install the requirements:
   ```
   cd backend
   pip install -r requirements.txt
   ```
-  Incluir en el directorio backend el archivo .env con la clave de OpenAI
+  Put a `.env` file with the OpenAI key in the `backend` directory:
   ```
   OPENAI_API_KEY=your_secret_key_here
   ```
-  Levantar el backend
+  Start the backend:
   ```
   python hello.py
   ```
 
-## Base de datos y migraciones
+## Database and migrations
 
-El esquema lo gestiona Alembic. **Tras cada `git pull` que traiga migraciones, y
-antes de arrancar:**
+The schema is managed with Alembic. **After every `git pull` that brings migrations, and
+before starting the application:**
 
 ```
 cd backend
 alembic upgrade head
 ```
 
-Si no se hace, la aplicación **se niega a arrancar** y dice en qué revisión está
-la base y cuál espera el código. Es deliberado: servir con un esquema viejo
-parece funcionar hasta que alguien toca la columna que falta, y para entonces hay
-un alumno delante.
+If this is not done, the application **refuses to start** and reports which revision the
+database is at and which one the code expects. This is deliberate: serving with an old
+schema seems to work until someone touches the missing column, and by then there is a
+student in front of the screen.
 
-Una base nueva (primer arranque, o los tests) la crea la propia aplicación y
-queda sellada en la revisión actual, así que ahí no hace falta hacer nada.
+A new database (first start, or the tests) is created by the application itself and
+stamped with the current revision, so nothing needs to be done in that case.
 
-Para cambiar el esquema: tocar los modelos en `models/database.py` y después
+To change the schema, edit the models in `models/database.py` and then run
 
 ```
-alembic revision --autogenerate -m "lo que cambia, en una linea"
+alembic revision --autogenerate -m "what changes, in one line"
 ```
 
-revisando SIEMPRE el fichero generado antes de aplicarlo —el autogenerado acierta
-con las columnas pero no siempre con los tipos ni con los índices—. Las
-migraciones de datos, como el relleno de matrículas que faltaban, se escriben a
-mano con `alembic revision -m "..."` y en SQL, no con los modelos: una migración
-tiene que seguir funcionando dentro de un año, cuando los modelos hayan cambiado.
+ALWAYS reviewing the generated file before applying it: autogenerate gets the columns
+right but not always the types or the indexes. Data migrations, such as filling in missing
+enrolments, are written by hand with `alembic revision -m "..."` and in SQL, not with the
+models: a migration must still work a year from now, when the models have changed.
 
-La URL de la base sale de `models.database.DATABASE_URL` —la misma que usa la
-aplicación, respetando `DATABASE_URL` del entorno—, así que no hay que
-configurarla en `alembic.ini`. Para migrar otra base puntualmente:
-`alembic -x url=sqlite:////ruta/otra.db upgrade head`.
+The database URL comes from `models.database.DATABASE_URL` (the same one the application
+uses, honouring `DATABASE_URL` from the environment), so it does not need to be set in
+`alembic.ini`. To migrate another database once:
+`alembic -x url=sqlite:////path/other.db upgrade head`.
 
-Variables relacionadas: `DATABASE_URL` (por defecto SQLite en
-`backend/instance/`) y `SEED_DEMO_COURSE`, que crea un «Curso Demo» al arrancar
-y conviene poner a `false` en producción para que no aparezca un curso que nadie
-ha creado en el panel del profesor.
+Related variables: `DATABASE_URL` (SQLite in `backend/instance/` by default) and
+`SEED_DEMO_COURSE`, which creates a demo course («Curso Demo») at start-up and should be
+set to `false` in production, so that a course nobody created does not appear in the
+teacher's panel.
 
-## Despliegue
+## Deployment with Docker
 
 ```
 docker compose -f compose_praxis.yml up --build
 ```
 
-La `-f` no es opcional: el nombre no es el que Docker busca por su cuenta, y se
-llama así para no confundirlo con el `docker-compose.yml` heredado, que despliega
-imágenes de terceros con el código de septiembre de 2025.
+The `-f` is not optional: Docker does not look for this file name by itself, and it is
+named this way to avoid confusion with the inherited `docker-compose.yml`, which deploys
+third-party images with the code from September 2025.
 
-El arranque del contenedor aplica las migraciones pendientes y solo después
-levanta gunicorn. Se hace ahí y no dentro de la aplicación porque gunicorn
-arranca cuatro workers y cuatro procesos no deben tocar el esquema a la vez. Si
-una migración falla, el contenedor muere: es preferible a servir sobre un esquema
-a medio migrar.
+When the container starts, it applies pending migrations and only then starts gunicorn.
+This is done there and not inside the application because gunicorn starts four workers,
+and four processes must not touch the schema at the same time. If a migration fails, the
+container stops: that is better than serving on a half-migrated schema.
 
-Las versiones de las dependencias directas están fijadas en
-`backend/requirements.txt`; `backend/requirements.lock.txt` guarda el entorno
-completo para reproducirlo si algo se rompe.
+Direct dependencies are pinned in `backend/requirements.txt`;
+`backend/requirements.lock.txt` keeps the full environment so it can be reproduced if
+something breaks.
 
-## Operación
+## Operation
 
-`GET /api/health` comprueba que la base responde y en qué revisión de esquema
-está, sin pedir token: es la que usa el healthcheck del compose, que así no da
-por bueno un contenedor que arranca y no sirve. Devuelve `200` si todo va,
-`503` si la base no responde o si el esquema está por detrás de las migraciones.
-Distingue los tres casos a propósito —la base falla, el esquema está viejo, no
-se sabe en qué revisión está— porque no son lo mismo y el log que hay que mirar
-es distinto en cada uno.
+`GET /api/health` checks that the database responds and which schema revision it is at,
+without requiring a token. The compose healthcheck uses it, so a container that starts but
+does not serve is not reported as healthy. It returns `200` if everything works and `503`
+if the database does not respond or the schema is behind the migrations. It distinguishes
+the three cases on purpose (the database fails, the schema is old, the revision is
+unknown) because they are different problems and each one requires looking at a different
+log.
 
-El registro va a la salida estándar, que es lo que corresponde en un contenedor:
-de la rotación se encarga Docker y por eso el compose fija `max-size`. Fuera de
-un contenedor, `LOG_FILE` pide un fichero con rotación propia. En ninguno de los
-dos casos se registra el texto del alumno: una redacción es un dato personal y
-un log no es sitio para guardarla. De cada llamada al modelo se registra cuánto
-costó, no qué decía.
+Logging goes to standard output, as it should in a container: Docker handles rotation,
+which is why the compose file sets `max-size`. Outside a container, `LOG_FILE` asks for a
+file with its own rotation. In neither case is the student's text logged: an essay is
+personal data and a log is not the place to keep it. For each call to the model, the cost
+is logged, not the content.
 
-`CORS_ORIGINS` ya no vale `*` por defecto, sino el frontend local. El comodín
-sigue siendo posible, pero hay que pedirlo y queda avisado en el log.
+`CORS_ORIGINS` no longer defaults to `*` but to the local frontend. The wildcard is still
+possible, but it has to be requested explicitly and a warning is written to the log.
 
-## Límite de uso y gasto del modelo
+## Usage limits and model cost
 
-Cada corrección es una llamada a un modelo de lenguaje y se paga. Sin límite, un
-reintento en bucle o una pestaña olvidada pueden gastar en una tarde lo previsto
-para un trimestre, así que las seis rutas que llaman al modelo están limitadas.
+Each correction is a paid call to a language model. Without a limit, a retry loop or a
+forgotten browser tab could spend in one afternoon the budget for a whole term, so the six
+routes that call the model are rate-limited.
 
-Hay dos límites y no son lo mismo:
+There are two limits, and they are not the same:
 
-- El **diario** (`LLM_LIMIT_PER_DAY`, 60 por defecto) se cuenta sobre la tabla
-  `llm_usage`, que es la misma para todos los procesos, de modo que es exacto.
-  Es el que protege el gasto.
-- El **horario** (`LLM_LIMIT_PER_HOUR`, 30) lo lleva Flask-Limiter y vive en la
-  memoria de cada worker de gunicorn, que arranca cuatro: el límite efectivo es
-  hasta cuatro veces el configurado. Sirve para cortar ráfagas, que es para lo
-  que está. Para que sea exacto hay que apuntar `RATELIMIT_STORAGE_URI` a un
-  Redis compartido.
+- The **daily** limit (`LLM_LIMIT_PER_DAY`, 60 by default) is counted on the `llm_usage`
+  table, which is shared by all processes, so it is exact. This is the one that protects
+  the budget.
+- The **hourly** limit (`LLM_LIMIT_PER_HOUR`, 30) is handled by Flask-Limiter and lives in
+  the memory of each gunicorn worker, of which there are four: the effective limit can be
+  up to four times the configured one. It is meant to stop bursts. To make it exact, point
+  `RATELIMIT_STORAGE_URI` to a shared Redis.
 
-Los dos se cuentan **por usuario y no por IP**: en un aula los sesenta alumnos
-salen por la misma IP del centro y un límite por IP los dejaría sin servicio a
-los diez minutos. Al pasarse se responde `429`. `LLM_LIMIT_ENABLED=false` lo
-desactiva entero.
+Both are counted **per user, not per IP address**: in a classroom, sixty students share
+the school's IP address, and a per-IP limit would leave them without service within ten
+minutes. When a limit is exceeded the response is `429`. `LLM_LIMIT_ENABLED=false`
+disables limiting entirely.
 
-La tabla `llm_usage` guarda una fila por llamada con la ruta, el proveedor, el
-modelo, los tokens y lo que tardó —ningún texto del alumno— y es la que permite
-responder a «cuánto cuesta un grupo de 60 en un trimestre» con un dato en vez de
-con una estimación. `services.uso_service.resumen_de_gasto(db)` lo resume.
+The `llm_usage` table stores one row per call with the route, provider, model, tokens and
+time taken (no student text), so that the question "how much does a group of 60 cost in a
+term?" can be answered with data rather than an estimate.
+`services.uso_service.resumen_de_gasto(db)` summarises it.
 
-## El informe del alumno para el profesor
+## The student report for the teacher
 
-Al pulsar sobre un alumno, el profesor ve un informe de cinco paneles dibujado
-en el servidor, sus redacciones con los errores subrayados y un botón para
-llevárselo en PDF.
+When the teacher clicks on a student, they see a five-panel report drawn on the server,
+the student's essays with the errors underlined, and a button to download it as a PDF.
 
-    GET /api/students/<id>/dashboard        las cifras en JSON
-    GET /api/students/<id>/dashboard.png    el mismo informe dibujado
-    GET /api/students/<id>/report.pdf       el informe y las redacciones enteras
-    GET /api/students/<id>/essays           las redacciones con sus errores
+    GET /api/students/<id>/dashboard        the figures as JSON
+    GET /api/students/<id>/dashboard.png    the same report as an image
+    GET /api/students/<id>/report.pdf       the report and the full essays
+    GET /api/students/<id>/essays           the essays with their errors
 
-Las cuatro aceptan `?min_alumnos=N` (entre 2 y 200, por defecto 10) y las cuatro
-exigen que quien pregunta sea profesor del alumno.
+All four accept `?min_alumnos=N` (between 2 and 200, 10 by default) and all four require
+the person asking to be one of the student's teachers.
 
-El dibujo se hace en el servidor con matplotlib —de ahí la dependencia— para que
-la pantalla y el PDF no puedan decir cosas distintas. Si matplotlib no está
-instalado, `dashboard.png` y `report.pdf` responden 503 con un mensaje claro y el
-resto del sistema sigue funcionando.
+The drawing is done on the server with matplotlib (hence the dependency) so that the
+screen and the PDF cannot show different things. If matplotlib is not installed,
+`dashboard.png` and `report.pdf` return 503 with a clear message and the rest of the system
+keeps working.
 
-Qué se dibuja y por qué:
+What is drawn and why:
 
-1. **Mejora por tipo de error.** El eje del informe. Compara la primera mitad de
-   las redacciones del alumno con la segunda, por cada clase de error. No es un
-   corte en una fecha fija: así un alumno que entregó mucho en octubre y poco en
-   noviembre no sale penalizado por el calendario.
-2. **Reparto de los ejercicios que ha recibido.** Para poder ver si lo que el
-   sistema le manda practicar tiene algo que ver con lo que falla.
-3. **Contexto: errores por cada 100 palabras, con la longitud de cada
-   redacción.** Las dos cosas van siempre juntas y a propósito: una tasa que baja
-   mientras el texto encoge no es una mejora, es un alumno escribiendo menos.
-   El e100 es contexto, no el eje.
-4. **Su posición en la clase**, como nube de puntos sin nombres.
-5. **Su evolución frente a la mediana de la clase.**
+1. **Improvement by type of error.** The core of the report. It compares the first half of
+   the student's essays with the second half, for each class of error. It is not a cut at
+   a fixed date, so a student who submitted a lot in October and little in November is not
+   penalised by the calendar.
+2. **Distribution of the exercises the student has received.** To check whether what the
+   system asks the student to practise is related to what the student gets wrong.
+3. **Context: errors per 100 words, together with the length of each essay.** The two
+   always go together, on purpose: a rate that falls while the text gets shorter is not an
+   improvement, it is a student writing less. The rate per 100 words is context, not the
+   core of the report.
+4. **The student's position in the class**, as an anonymous scatter plot.
+5. **The student's progress compared with the class median.**
 
-Los paneles 4 y 5 solo se dibujan si el grupo llega al mínimo de alumnos que
-elige el profesor y si el alumno tiene al menos tres redacciones; si no, el panel
-aparece con un marco y la razón escrita dentro, no en blanco.
+Panels 4 and 5 are only drawn if the group reaches the minimum number of students chosen
+by the teacher and the student has at least three essays; otherwise the panel shows a
+frame with the reason written inside, rather than being left blank.
 
-**No hay fiabilidad por clase de error en el informe.** Es una decisión
-deliberada. Lo que sí hay que saber al leerlo: la corrección automática detecta
-en torno a nueve de cada diez faltas de ortografía, pero menos de la mitad de los
-errores de gramática y menos de la cuarta parte de los de conectores. Un panel
-que baja puede ser un alumno que mejora o un detector que se despista. Por eso
-las redacciones están ahí al lado, para leerlas.
+**The report does not show reliability by class of error.** This is a deliberate decision.
+What the reader should know is that the automatic correction detects around nine in ten
+spelling mistakes, but fewer than half of the grammar errors and fewer than a quarter of
+the connector errors. A falling panel may mean a student who is improving or a detector
+that is missing errors. That is why the essays are shown alongside, to be read.
 
-No se guarda ningún PNG ni ningún PDF: se generan al pedirlos, a partir de
-`essays`, `detected_errors` y `session_exercises`. No hay instantáneas que
-mantener sincronizadas ni que puedan quedarse viejas.
+No PNG or PDF is stored: they are generated on request from `essays`, `detected_errors`
+and `session_exercises`. There are no snapshots to keep in sync or that could become
+outdated.
 
-## Lo que ve el alumno de su propio progreso
+## What students see of their own progress
 
     GET /api/me/progress
 
-Sin identificador en la ruta, a propósito: cada uno ve el suyo. Una ruta
-`/students/<id>/...` habría que proteger contra que un alumno pusiera el número
-de otro, y la forma de no equivocarse en esa comprobación es no tener que
-hacerla.
+There is no identifier in the route, on purpose: each student sees their own progress. A
+`/students/<id>/...` route would have to be protected against a student entering another
+student's number, and the way not to get that check wrong is not to need it.
 
-No es el informe del profesor recortado. Son dos lectores con necesidades
-opuestas: el profesor necesita saber en quién fijarse de treinta, y el alumno
-qué hacer mañana. De ahí tres diferencias:
+This is not a reduced version of the teacher's report. The two readers have opposite
+needs: the teacher needs to know which of thirty students to pay attention to, and the
+student needs to know what to do tomorrow. Hence three differences:
 
-- **El eje es su propia mejora, no su nivel.** Compararlo con su yo de
-  septiembre premia el esfuerzo; compararlo con el mejor de la clase premia el
-  punto de partida, que no eligió.
-- **Hay una racha**, que no existe en el informe del profesor. Mide constancia y
-  no resultado, y es lo único que puede subir un alumno que escribe mal.
-- **La comparación con la clase va por cuánto ha mejorado cada uno**, en puntos
-  sin nombre, sin orden y sin puestos.
+- **The core is the student's own improvement, not their level.** Comparing students with
+  themselves in September rewards effort; comparing them with the best in the class rewards
+  the starting point, which they did not choose.
+- **There is a streak**, which does not exist in the teacher's report. It measures
+  consistency rather than results, and it is the one thing every student can raise,
+  whatever their starting level.
+- **The comparison with the class is based on how much each student has improved**, shown
+  as anonymous points, with no order and no positions.
 
-**Por qué no hay un podio.** Se planteó, como medida de enganche, y se descartó
-con motivo. Un ranking por errores por 100 palabras ordenaría a los alumnos por
-cuántos de sus errores sabe ver el sistema —nueve de cada diez faltas de
-ortografía, menos de la mitad de las de gramática— y no por lo bien que
-escriben. Peor aún: el e100 es una tasa, así que se sube escribiendo menos y más
-simple, justo lo contrario de lo que se busca. Y una competición introducida a
-la vez que la herramienta impide saber después si la mejora vino de la
-retroalimentación o del podio. Hay una prueba que comprueba que la comparación
-no lleva puestos ni nombres; si alguna vez se ordenan y se numeran, deja de ser
-esto.
+**Why there is no leaderboard.** It was considered as a way to increase engagement and
+rejected for good reasons. A ranking by errors per 100 words would order students by how
+many of their errors the system can see (nine in ten spelling mistakes, fewer than half of
+the grammar errors) and not by how well they write. Worse, errors per 100 words is a rate,
+so it improves by writing less and more simply, which is the opposite of what is wanted.
+And a competition introduced at the same time as the tool would make it impossible to know
+afterwards whether any improvement came from the feedback or from the competition. A test
+checks that the comparison shows no positions or names; if it is ever sorted and
+numbered, it is no longer this feature.
 
-**La racha** (`services/racha.py`) cuenta semanas, de lunes a domingo. Una semana
-cuenta si el alumno entregó una redacción o si respondió ejercicios: `created_at`
-es cuándo entregó y `updated_at` cuándo tocó la sesión por última vez. No sirve
-`session_exercises.created_at`, que es cuándo se generaron los ejercicios y
-coincide al minuto con la corrección.
+**The streak** (`services/racha.py`) counts weeks, Monday to Sunday. A week counts if the
+student submitted an essay or answered exercises: `created_at` is when the student
+submitted and `updated_at` is when the session was last touched.
+`session_exercises.created_at` is not used, because it is when the exercises were
+generated and coincides to the minute with the correction.
 
-Tres detalles que no son evidentes:
+Three details that are not obvious:
 
-- Las fechas se convierten a hora del aula antes de asignar la semana. Se
-  guardan en UTC, y una entrega del domingo a las 23:30 en España ya es lunes
-  en UTC: partiría en dos una racha que el alumno no rompió.
-- La semana en curso no rompe la racha mientras no termine.
-- **Las vacaciones sí la rompen.** Es una decisión deliberada: se puede
-  practicar en Navidad.
+- Dates are converted to the classroom's time zone before assigning the week. They are
+  stored in UTC, and a submission on Sunday at 23:30 in Spain is already Monday in UTC: it
+  would split a streak that the student did not break.
+- The current week does not break the streak until it has ended.
+- **Holidays do break it.** This is a deliberate decision: students can practise at
+  Christmas.
 
-## Frontend:
-  Instalar nodeenv para el despliegue del frontend:
+## Frontend
+
+  Install nodeenv to deploy the frontend:
   ```
   pip install nodeenv
   nodeenv -p --node=20
   ```
-  Activar el entorno virtual
+  Activate the virtual environment:
   ```
-  cd C:/ruta/de/tu/eleccion/TFG_Septiembre_2025
-  .venv/Scripts/Activate.ps1
+  cd <path-to-the-repository>
+  .venv/Scripts/Activate.ps1        # Windows (PowerShell)
+  source .venv/bin/activate         # macOS / Linux
   cd frontend
   ```
-  Instalar dependencias
+  Install the dependencies:
   ```
   npm install
   ```
-  Ejecutar frontend
+  Run the frontend:
   ```
   npm run dev
   ```
-La aplicación estará disponible en el puerto 8080: http://localhost:8080
-  
-DESPUESDE LA EEJCUION DEL SCRIPT INSTRUCCIIONES
-
-18 vulnerabilities (1 low, 4 moderate, 13 high)
-
-To address issues that do not require attention, run:
-  npm audit fix
-
-To address all issues (including breaking changes), run:
-  npm audit fix --force
-
-Run `npm audit` for details.
-npm notice
-npm notice New major version of npm available! 11.12.1 -> 12.0.2
-npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.0.2
-npm notice To update run: npm install -g npm@12.0.2
-npm notice
-[ OK ] Dependencias del frontend instaladas.
-
-[ OK ] Instalación completada en: /Users/salvador/GitHub/teacherai_V3
-
-Antes de arrancar:
-  - Edita /Users/salvador/GitHub/teacherai_V3/.env y añade tu OPENAI_API_KEY y JWT_SECRET_KEY.
-
-Para arrancar el backend:
-  cd /Users/salvador/GitHub/teacherai_V3
-  source teacher/bin/activate
-  cd backend && python hello.py
-  -> http://localhost:5000
-
-Para arrancar el frontend (en otra terminal):
-  cd /Users/salvador/GitHub/teacherai_V3/frontend
-  npm run dev
-  -> http://localhost:8080
+The application will be available on port 8080: http://localhost:8080
